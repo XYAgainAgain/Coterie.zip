@@ -1,6 +1,8 @@
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { isTypingContext } from '../utils/isTypingContext';
+import { activeDialog } from '../state/dialog';
+import { guideActive } from '../state/guide';
 
 /* OpenDyslexic is deliberately excluded from the swap: its kerning needs layout tuning we haven't done. */
 
@@ -60,14 +62,16 @@ export function TextRocker() {
   /* Keyboard shortcuts: -/+ resize, 0 resets, f swaps font. Suppressed while typing. */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTypingContext(e.target)) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingContext(e.target) || activeDialog.value || guideActive.value) return;
       switch (e.key) {
+        /* Held -/+ keeps resizing; the other keys are toggles or one-shots, so repeats are ignored. */
         case '-': setScale(textScale.value - SCALE_STEP); break;
         case '+':
         case '=': setScale(textScale.value + SCALE_STEP); break;
-        case '0': setScale(SCALE_DEFAULT); break;
+        case '0': if (e.repeat) return; setScale(SCALE_DEFAULT); break;
         case 'f':
-        case 'F': toggleFont(); break;
+        case 'F': if (e.repeat) return; toggleFont(); break;
         default: return;
       }
       e.preventDefault();

@@ -14,7 +14,7 @@ import { staked } from './SceneTools';
 export function SheetShortcuts() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       /* Settings suppresses shortcuts, except the Keys tab — there you can try them while reading them. */
       if (isTypingContext(e.target) || activeDialog.value || guideActive.value) return;
       if (settingsOpen.value && settingsTab.value !== 'keys') return;

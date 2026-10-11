@@ -15,6 +15,8 @@ import { vampConfirm } from '../state/dialog';
 import { showToast } from '../state/toasts';
 import { ChroniclesColumn, StorytellerClaimEntry, readStCodes, writeStCodes } from '../components/st/StorytellerHome';
 
+let creating = false;
+
 export function CharacterList() {
   const loading = useSignal(true);
   const deleting = useSignal<string | null>(null);
@@ -44,11 +46,16 @@ export function CharacterList() {
   const list = characterList.value;
 
   async function handleCreate() {
+    /* createCharacter counts existing sheets before writing, so a double-click would pass the cap twice */
+    if (creating) return;
+    creating = true;
     try {
       const id = await createCharacter();
       route(`/vamp/${id}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create character', 'error');
+    } finally {
+      creating = false;
     }
   }
 

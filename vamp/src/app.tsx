@@ -29,11 +29,13 @@ import { startAutoSave, activeCharacterId } from './state/persistence';
 const dataReady = signal(false);
 const dataError = signal<string | null>(null);
 
-const redirectPath = sessionStorage.getItem('vamp-redirect');
-if (redirectPath) {
-  sessionStorage.removeItem('vamp-redirect');
-  history.replaceState(null, '', redirectPath);
-}
+/* Storage access can throw in locked-down browsers; a lost deep link beats a blank app */
+let redirectPath: string | null = null;
+try {
+  redirectPath = sessionStorage.getItem('vamp-redirect');
+  if (redirectPath) sessionStorage.removeItem('vamp-redirect');
+} catch {}
+if (redirectPath) history.replaceState(null, '', redirectPath);
 
 initCustomThemeLifecycle();
 

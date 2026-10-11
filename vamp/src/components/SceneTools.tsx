@@ -61,6 +61,10 @@ export function SceneTools() {
 
   useEffect(() => () => { debouncedInit.cancel(); debouncedNotes.cancel(); }, []);
 
+  /* The signal is module-level, so a character switch or leaving the sheet must clear it */
+  const charId = activeCharacterId.value;
+  useEffect(() => () => { staked.value = false; }, [charId]);
+
   if (!editingInit.value) {
     initDraft.value = initStr;
     initSaved.current = initStr;

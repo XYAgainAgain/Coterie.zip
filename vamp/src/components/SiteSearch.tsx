@@ -55,7 +55,7 @@ function htmlToPlain(html: string): { plain: string; map: Int32Array } {
         const cp = name[0] === '#' ? parseInt(name[1] === 'x' ? name.slice(2) : name.slice(1), name[1] === 'x' ? 16 : 10) : NaN;
         const decoded = name[0] === '#'
           ? (cp > 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : '?')
-          : ENTITIES[name];
+          : Object.prototype.hasOwnProperty.call(ENTITIES, name) ? ENTITIES[name] : undefined;
         if (decoded) {
           const end = close + 1;
           while (i < end) map[i++] = plain.length;
@@ -102,6 +102,7 @@ type EngineQuery = { input: string; page?: unknown };
 
 interface Engine {
   items: IndexItem[];
+  dead: boolean;
   search(q: EngineQuery): Promise<WorkerResult>;
 }
 
@@ -119,32 +120,51 @@ function loadEngine(): Promise<Engine> {
     const workerPath = JSON.parse(cfgMatch[1]).search.replace(/^\.\//, '/');
     const worker = new Worker(workerPath);
 
-    const resolvers: Array<(r: WorkerResult) => void> = [];
+    const resolvers: Array<{ res: (r: WorkerResult) => void; rej: (e: Error) => void }> = [];
     const ready = new Promise<void>((res, rej) => {
       worker.onerror = e => rej(new Error(`Search worker failed to load: ${e.message || workerPath}`));
       worker.onmessage = (e: MessageEvent) => {
         if (e.data.type === 1) res();
-        else if (e.data.type === 3) resolvers.shift()?.(e.data.data);
+        else if (e.data.type === 3) resolvers.shift()?.res(e.data.data);
       };
     });
     worker.postMessage({ type: 0, data: { items: index.items, config: index.config } });
     await ready;
-    worker.onerror = e => console.warn('[Search] Worker error:', e.message);
 
-    return {
+    const engine: Engine = {
       items: index.items as IndexItem[],
+      dead: false,
       /* Worker answers strictly in order, so a FIFO of resolvers correlates replies */
-      search: (q: EngineQuery) => new Promise<WorkerResult>(res => {
-        resolvers.push(res);
-        worker.postMessage({ type: 2, data: { input: q.input, filter: QUERY_FILTER, page: q.page } });
-      }),
+      search: (q: EngineQuery) => engine.dead
+        ? Promise.reject(new Error('Search worker stopped'))
+        : new Promise<WorkerResult>((res, rej) => {
+          resolvers.push({ res, rej });
+          worker.postMessage({ type: 2, data: { input: q.input, filter: QUERY_FILTER, page: q.page } });
+        }),
     };
+    /* After an error a late reply could land on the wrong query, so the worker is retired
+       outright and the next search loads a fresh one. */
+    worker.onerror = e => {
+      if (engine.dead) return;
+      console.warn('[Search] Worker error:', e.message);
+      engine.dead = true;
+      worker.terminate();
+      enginePromise = null;
+      for (const p of resolvers.splice(0)) p.rej(new Error(e.message || 'Search worker error'));
+    };
+    return engine;
   })().catch(err => {
     enginePromise = null;
     console.warn('[Search] Engine load failed:', err);
     throw err;
   });
   return enginePromise;
+}
+
+/* Title with entities decoded; ranges index the raw string so they go through the same map */
+function plainTitle(title: string, ranges: HighlightRange[]) {
+  const { plain, map } = htmlToPlain(title);
+  return markSegments(plain, ranges.map(r => ({ start: map[Math.min(r.start, title.length)], end: map[Math.min(r.end, title.length)] })));
 }
 
 function fieldRanges(item: WorkerItem, field: WorkerMatch['field']): HighlightRange[] {
@@ -199,7 +219,9 @@ export function SiteSearch() {
   const engineRef = useRef<Engine | null>(null);
   const queryRef = useRef('');
   const pageBusy = useRef(false);
-  const sentinelRef = useRef<HTMLDivElement>(null);
+  const resultQuery = useRef('');
+  /* State, not a ref: the sentinel remounts with the panel and the observer must follow it */
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
 
   const runQuery = async (input: string, page?: unknown) => {
     try {
@@ -208,10 +230,12 @@ export function SiteSearch() {
       const res = await engine.search({ input, page });
       if (queryRef.current !== input) return;
       setFailed(false);
+      resultQuery.current = input;
       setResult(res);
       setItems(prev => (res.pagination.prev !== undefined ? [...prev, ...res.items] : res.items));
       if (page === undefined) setSelected(0);
     } catch {
+      if (engineRef.current?.dead) engineRef.current = null;
       setFailed(true);
     }
   };
@@ -238,17 +262,16 @@ export function SiteSearch() {
 
   /* Infinite scroll: fetch the next page when the sentinel enters the panel viewport */
   useEffect(() => {
-    const sentinel = sentinelRef.current;
     if (!sentinel) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && result?.pagination.next !== undefined && !pageBusy.current) {
+      if (entries[0].isIntersecting && result?.pagination.next !== undefined && resultQuery.current === queryRef.current && !pageBusy.current) {
         pageBusy.current = true;
         runQuery(queryRef.current, result.pagination.next).finally(() => { pageBusy.current = false; });
       }
     });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [result]);
+  }, [result, sentinel]);
 
   const showPanel = open && query.trim().length > 0;
   const engine = engineRef.current;
@@ -325,12 +348,12 @@ export function SiteSearch() {
                     onMouseEnter={() => setSelected(i)}
                   >
                     <Crumbs path={doc.path} ranges={fieldRanges(it, 'path')} />
-                    <span class="vamp-search__result-title">{markSegments(doc.title, fieldRanges(it, 'title'))}</span>
+                    <span class="vamp-search__result-title">{plainTitle(doc.title, fieldRanges(it, 'title'))}</span>
                     <Excerpt html={doc.text} ranges={fieldRanges(it, 'text')} />
                   </a>
                 );
               })}
-              {result.pagination.next !== undefined && <div ref={sentinelRef} class="vamp-search__sentinel" />}
+              {result.pagination.next !== undefined && <div ref={setSentinel} class="vamp-search__sentinel" />}
             </>
           )}
         </div>

@@ -2,7 +2,7 @@
 
 import {
   guideActive, currentGuideStep, guideProgress, isCreationPhase,
-  nextGuideStep, prevGuideStep, skipGuide, finishCreation,
+  ALL_GUIDE_STEPS, nextGuideStep, prevGuideStep, skipGuide, finishCreation,
   currentCreationStepWarning, incompleteCreationSteps,
 } from '../../state/guide';
 import { namePromptAnswered } from '../../state/creation';
@@ -96,7 +96,7 @@ export function GuideCard() {
         ) : (
           <>
             <div class="guide-card__nav-left">
-              {current > 1 && (
+              {current > 1 && !(step.phase === 'tour' && ALL_GUIDE_STEPS[current - 2]?.phase === 'creation') && (
                 <button class="vamp-btn guide-card__btn" onClick={prevGuideStep}>Back</button>
               )}
             </div>

@@ -1255,6 +1255,7 @@ export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missin
 
   /* Unsaved local edits belong to the previous Coterie (if any); never carry them across. */
   clearCoterieDirty();
+  masqueradeDirty.value = false;
 
   let snap;
   try {
@@ -1368,15 +1369,20 @@ export async function createCoterie(initial: Partial<CoterieState> = {}): Promis
 
   /* Sync this character's member entry, then loadCoterie to attach the live onSnapshot listener & pull back the doc. Without this, the creator never receives live updates. */
   const charId = activeCharacterId.value;
-  if (charId) {
-    /* Saves landing before the load finishes keep the new association instead of nulling it */
-    pendCoterie(charId, code);
-    const slug = generateNameSlug(character.value.name);
-    await syncMemberToCoterie(charId, character.value, code, slug);
-    await setCharacterCoterie(charId, code);
+  try {
+    if (charId) {
+      /* Saves landing before the load finishes keep the new association instead of nulling it */
+      pendCoterie(charId, code);
+      const slug = generateNameSlug(character.value.name);
+      await syncMemberToCoterie(charId, character.value, code, slug);
+      await setCharacterCoterie(charId, code);
+    }
+    await loadCoterie(code);
+  } catch (err) {
+    /* The panel reports no Coterie, so the pending association must not reach a save either */
+    if (activeCoterie.value !== code) resetCoterieContext();
+    throw err;
   }
-
-  await loadCoterie(code);
 
   return code;
 }

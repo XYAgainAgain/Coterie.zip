@@ -8,9 +8,21 @@ export function VampDialog() {
   const dlgRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const prevFocus = useRef<HTMLElement | null>(null);
+  const downOnBackdrop = useRef(false);
+  const upOnBackdrop = useRef(false);
+
   useEffect(() => {
     const dlg = dlgRef.current;
-    if (!dlg || !req) return;
+    if (!req) {
+      const prev = prevFocus.current;
+      prevFocus.current = null;
+      if (prev?.isConnected) prev.focus();
+      return;
+    }
+    if (!dlg) return;
+    /* A superseding request keeps the original opener, not the dialog's own control. */
+    if (!prevFocus.current) prevFocus.current = document.activeElement as HTMLElement | null;
     if (!dlg.open) dlg.showModal();
     if (req.kind === 'prompt') {
       inputRef.current?.focus();
@@ -35,15 +47,23 @@ export function VampDialog() {
       class="vamp-dialog"
       tabIndex={-1}
       onCancel={e => { e.preventDefault(); cancel(); }}
-      onClick={e => { if (e.target === dlgRef.current) cancel(); }}
+      onPointerDown={e => { downOnBackdrop.current = e.target === dlgRef.current; }}
+      onPointerUp={e => { upOnBackdrop.current = e.target === dlgRef.current; }}
+      onClick={e => {
+        /* click targets the common ancestor, so a press or release inside the panel still hits the dialog */
+        const clean = downOnBackdrop.current && upOnBackdrop.current && e.target === dlgRef.current;
+        downOnBackdrop.current = false;
+        upOnBackdrop.current = false;
+        if (clean) cancel();
+      }}
       onKeyDown={e => {
-        if (isPrompt) return;
+        if (isPrompt || e.ctrlKey || e.metaKey || e.altKey) return;
         const key = e.key.toLowerCase();
-        if (key === 'y') { e.preventDefault(); confirm(); }
-        else if (key === 'n') { e.preventDefault(); cancel(); }
+        if (key === 'y') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) confirm(); }
+        else if (key === 'n') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cancel(); }
       }}
     >
-      <div class="vamp-dialog__panel">
+      <div class="vamp-dialog__panel" key={req as unknown as string}>
         {req.opts.title && <h2 class="vamp-dialog__title">{req.opts.title}</h2>}
         <p class="vamp-dialog__message">{req.message}</p>
         {isPrompt && (

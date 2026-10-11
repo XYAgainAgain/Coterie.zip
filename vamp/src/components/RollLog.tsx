@@ -9,8 +9,10 @@ const STAT_ABBR: Record<string, string> = {
   Blood: 'BLD', Shadow: 'SHA', Resolve: 'RES', Demeanor: 'DEM', Wits: 'WIT',
 };
 
-function fmtMod(value: number): string {
-  return value >= 0 ? `+${value}` : `${value}`;
+/* Synced entries from another client version may lack a field; show it as +0, never "undefined" */
+function fmtMod(value: number | undefined): string {
+  const v = value ?? 0;
+  return v >= 0 ? `+${v}` : `${v}`;
 }
 
 /* Renders one entry in the compressed toast syntax, reusing its classes. This is the
@@ -34,7 +36,7 @@ function RollRow({ entry, mine, index }: { entry: RollLogEntry; mine: string | n
 
   /* Crit and Fanged own the whole row's background (set in CSS); other tiers get the inline
      left-edge accent. From the 25th row on, fade 3% per row to a 25% floor so older reads as fainter. */
-  const accent = entry.tier && !crit && !fanged ? TIER_COLORS[entry.tier].border : null;
+  const accent = entry.tier && !crit && !fanged ? TIER_COLORS[entry.tier]?.border ?? null : null;
   const dim = index >= 24 ? Math.max(0.25, 1 - 0.03 * (index - 23)) : 1;
   const style = [
     accent ? `border-inline-start-color: ${accent}` : '',
@@ -47,12 +49,12 @@ function RollRow({ entry, mine, index }: { entry: RollLogEntry; mine: string | n
     <li class={rowClass} style={style}>
       <span class="vamp-roll-log__who">{who}</span>
       <span class="vamp-roll-log__syntax">
-        {entry.kept.map((d, i) => <span key={`k${i}`} class="vamp-roll-toast__die">{d}</span>)}
-        {entry.dropped.map((d, i) => <span key={`d${i}`} class="vamp-roll-toast__die vamp-roll-toast__die--dropped">{d}</span>)}
-        {isStat && entry.forwardMod !== 0 && (
+        {(entry.kept ?? []).map((d, i) => <span key={`k${i}`} class="vamp-roll-toast__die">{d}</span>)}
+        {(entry.dropped ?? []).map((d, i) => <span key={`d${i}`} class="vamp-roll-toast__die vamp-roll-toast__die--dropped">{d}</span>)}
+        {isStat && !!entry.forwardMod && (
           <span class={modClass}>{fmtMod(entry.forwardMod)}<span class="vamp-roll-toast__mod-label">F</span></span>
         )}
-        {isStat && entry.ongoingMod !== 0 && (
+        {isStat && !!entry.ongoingMod && (
           <span class={modClass}>{fmtMod(entry.ongoingMod)}<span class="vamp-roll-toast__mod-label">O</span></span>
         )}
         {isStat && !!entry.hungerMod && (

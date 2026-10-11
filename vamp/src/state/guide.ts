@@ -128,6 +128,8 @@ export function nextGuideStep() {
 
 export function prevGuideStep() {
   let idx = guideStepIndex.value - 1;
+  /* Creation is finished once the tour starts; stepping back would land on gated steps */
+  if (currentGuideStep.value.phase === 'tour' && ALL_GUIDE_STEPS[idx]?.phase === 'creation') return;
   while (idx > 0 && guideStepSkipped(ALL_GUIDE_STEPS[idx])) idx--;
   if (idx < 0) return;
   landOnStep(idx);

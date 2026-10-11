@@ -82,9 +82,9 @@ function CoterieSetup() {
           No Coterie linked. Create one or join by ID.
         </p>
         <button class="vamp-btn vamp-btn--primary" style="width:100%; margin-bottom: 0.5rem;"
-          onClick={() => { mode.value = 'create'; }}>Create Coterie</button>
+          onClick={() => { error.value = null; mode.value = 'create'; }}>Create Coterie</button>
         <button class="vamp-btn" style="width:100%;"
-          onClick={() => { mode.value = 'join'; }}>Join by ID</button>
+          onClick={() => { error.value = null; mode.value = 'join'; }}>Join by ID</button>
       </div>
     );
   }
@@ -99,7 +99,7 @@ function CoterieSetup() {
           value={joinId.value} onInput={(e) => { joinId.value = (e.target as HTMLInputElement).value; }} />
         {error.value && <p style="color: #cc3333; font-size: 0.8rem; margin-top: 0.5rem;">{error.value}</p>}
         <div style="display:flex; gap:0.5rem; margin-top: 0.75rem;">
-          <button class="vamp-btn" onClick={() => { mode.value = 'idle'; }}>Back</button>
+          <button class="vamp-btn" onClick={() => { error.value = null; mode.value = 'idle'; }}>Back</button>
           <button class="vamp-btn vamp-btn--primary" disabled={busy.value || !joinId.value.trim()} onClick={handleJoin}>Join</button>
         </div>
       </div>
@@ -143,7 +143,7 @@ function CoterieSetup() {
       </div>
       {error.value && <p style="color: #cc3333; font-size: 0.8rem; margin-top: 0.5rem;">{error.value}</p>}
       <div style="display:flex; gap:0.5rem; margin-top: 0.75rem;">
-        <button class="vamp-btn" onClick={() => { mode.value = 'idle'; }}>Back</button>
+        <button class="vamp-btn" onClick={() => { error.value = null; mode.value = 'idle'; }}>Back</button>
         <button class="vamp-btn vamp-btn--primary" disabled={busy.value || !selectedType.value} onClick={handleCreate}>Create</button>
       </div>
     </div>
@@ -560,7 +560,13 @@ function StorytellerSection() {
   async function vote(rescind: boolean) {
     if (busy.value) return;
     busy.value = true;
-    try { await castStKickVote(rescind); } finally { busy.value = false; }
+    try {
+      await castStKickVote(rescind);
+    } catch {
+      showToast('Could not record your vote. Try again?', 'error');
+    } finally {
+      busy.value = false;
+    }
     confirmVote.value = false;
   }
 

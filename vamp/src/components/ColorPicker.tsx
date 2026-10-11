@@ -46,7 +46,14 @@ function hsvToHex(h: number, s: number, v: number): string {
 export function ColorPicker({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
   const svRef = useRef<HTMLDivElement>(null);
   const hueRef = useRef<HTMLDivElement>(null);
-  const [h, s, v] = hexToHsv(value);
+  const [dh, ds, dv] = hexToHsv(value);
+  /* Hue is undefined at gray and saturation at black, so keep the last meaningful ones. */
+  const last = useRef({ h: dh, s: ds });
+  if (ds > 0 && dv > 0) last.current.h = dh;
+  if (dv > 0) last.current.s = ds;
+  const h = last.current.h;
+  const s = dv > 0 ? ds : last.current.s;
+  const v = dv;
 
   function pickSV(e: PointerEvent) {
     const r = svRef.current?.getBoundingClientRect();

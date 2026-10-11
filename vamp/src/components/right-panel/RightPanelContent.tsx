@@ -21,8 +21,8 @@ function TabBar() {
 
   useEffect(() => {
     if (!bloodlineUrl) return;
-    const existing = document.querySelector(`link[rel="preload"][href="${bloodlineUrl}"]`);
-    if (existing) return;
+    const preloaded = document.head.querySelectorAll('link[rel="preload"]');
+    if (Array.from(preloaded).some(l => l.getAttribute('href') === bloodlineUrl)) return;
     const link = document.createElement('link');
     link.rel = 'preload';
     link.as = 'image';

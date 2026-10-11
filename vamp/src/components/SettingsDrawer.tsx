@@ -12,7 +12,7 @@ import { sweepThemes } from '../state/themeSweep';
 import { character, setCustomTheme, patchCustomTheme } from '../state/character';
 import {
   customThemeActive, normalizeHex, autoAccentB, randomContrastHex, randomAccent,
-  DICE_FONTS, DEFAULT_DICE_FONT, DEFAULT_DICE_METALNESS,
+  DICE_FONTS, DEFAULT_DICE_FONT, DEFAULT_DICE_METALNESS, BASE_DEFAULT_ACCENT,
   type CustomTheme, type ThemeBase, type EyeAnim,
 } from '../themes/customTheme';
 import { activeCharacterId, flushSave, stopCoterieListener } from '../state/persistence';
@@ -43,13 +43,6 @@ const THEME_TILES: { id: Theme; name: string; swatch: string }[] = [
   { id: 'abyss', name: 'Abyss', swatch: '#A88BFF' },
 ];
 
-/* Starting accent when a character first enables a custom theme, per base. */
-const BASE_DEFAULT_ACCENT: Record<ThemeBase, string> = {
-  night: '#cc3333',
-  sunset: '#E84545',
-  abyss: '#A88BFF',
-};
-
 const ROLL_MODES: { id: RollMode; label: string }[] = [
   { id: 'standard', label: 'Standard' },
   { id: 'fast', label: 'Fast' },
@@ -76,6 +69,8 @@ export function SettingsDrawer() {
     if (!settingsOpen.value) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        /* A hex field reverts its draft first; its own handler stops propagation. */
+        if ((e.target as HTMLElement | null)?.classList?.contains('vamp-settings-color__hex')) return;
         e.stopPropagation();
         settingsOpen.value = false;
       }
@@ -336,7 +331,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
             onBlur={() => { hexFocused.current = false; commitHex(); }}
             onKeyDown={e => {
               if (e.key === 'Enter') { commitHex(); (e.target as HTMLInputElement).blur(); }
-              if (e.key === 'Escape') { hexDraft.value = ct.accent; (e.target as HTMLInputElement).blur(); }
+              if (e.key === 'Escape') { e.stopPropagation(); hexDraft.value = ct.accent; (e.target as HTMLInputElement).blur(); }
             }}
           />
           <button class="vamp-settings__accent2-rand" type="button" title="Randomize accent A" onClick={randomizeAccentA} />
@@ -360,7 +355,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
             onBlur={() => { hex2Focused.current = false; commitHex2(); }}
             onKeyDown={e => {
               if (e.key === 'Enter') { commitHex2(); (e.target as HTMLInputElement).blur(); }
-              if (e.key === 'Escape') { hex2Draft.value = accent2Value; (e.target as HTMLInputElement).blur(); }
+              if (e.key === 'Escape') { e.stopPropagation(); hex2Draft.value = accent2Value; (e.target as HTMLInputElement).blur(); }
             }}
           />
           <button class="vamp-settings__accent2-rand" type="button" title="Randomize" onClick={randomizeAccent2} />

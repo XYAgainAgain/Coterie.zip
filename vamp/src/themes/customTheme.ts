@@ -165,8 +165,31 @@ const OVERRIDE_KEYS = [
   '--_dice-body', '--_dice-numeral', '--_dice-font', '--_dice-metalness',
 ] as const;
 
-function derivePalette(ct: CustomTheme): Record<string, string> {
-  const accent = normalizeHex(ct.accent) ?? ct.accent;
+/* Starting accent per base, also the fallback for a corrupt stored accent. */
+export const BASE_DEFAULT_ACCENT: Record<ThemeBase, string> = {
+  night: '#cc3333',
+  sunset: '#E84545',
+  abyss: '#A88BFF',
+};
+
+/* Stored themes (including another owner's) are untrusted: coerce anything invalid to defaults. */
+function sanitize(ct: CustomTheme): CustomTheme {
+  const metal = typeof ct.diceMetalness === 'number' && Number.isFinite(ct.diceMetalness)
+    ? clamp(ct.diceMetalness, 0, 1) : undefined;
+  const base: ThemeBase = ct.base === 'night' || ct.base === 'sunset' || ct.base === 'abyss' ? ct.base : 'night';
+  return {
+    ...ct,
+    base,
+    accent: normalizeHex(typeof ct.accent === 'string' ? ct.accent : '') ?? BASE_DEFAULT_ACCENT[base],
+    accent2: typeof ct.accent2 === 'string' ? ct.accent2 : undefined,
+    diceFont: typeof ct.diceFont === 'string' ? ct.diceFont : undefined,
+    diceMetalness: metal,
+  };
+}
+
+function derivePalette(input: CustomTheme): Record<string, string> {
+  const ct = sanitize(input);
+  const accent = ct.accent;
   const [h, s, l] = hexToHsl(accent);
   const dual = ct.accentB !== false;
   const accent2 = dual ? (normalizeHex(ct.accent2 ?? '') ?? autoAccentB(accent)) : accent;
@@ -211,7 +234,8 @@ function derivePalette(ct: CustomTheme): Record<string, string> {
    guarded: writing an unchanged value still spins the dice engine's MutationObserver. When
    something actually changes, fire 'vamp-dice-theme' so the engine re-skins to live accent /
    font / metalness edits that don't move data-theme. */
-export function applyCustomTheme(ct: CustomTheme): void {
+export function applyCustomTheme(input: CustomTheme): void {
+  const ct = sanitize(input);
   const root = document.documentElement;
   let styleChanged = false;
   let dataThemeChanged = false;
