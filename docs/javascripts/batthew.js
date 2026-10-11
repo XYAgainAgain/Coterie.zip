@@ -289,6 +289,7 @@
     let respawnTid = null;
     let curiousTid = null;
     let autoRoostTid = null;
+    let deathFadeTid = null;
     let heartbeatTid = null;
     let healTid = null;
     let healCount = 0;
@@ -434,7 +435,8 @@
           fading = true;
           el.style.transition = 'opacity ' + TIMING.DEATH_FADE_MS + 'ms ease-out';
           el.style.opacity = '0';
-          setTimeout(function () {
+          clearTimeout(deathFadeTid);
+          deathFadeTid = setTimeout(function () {
             if (isClone) { destroy(); return; }
             el.style.transition = '';
             ctx.clearRect(0, 0, SPRITE.W, SPRITE.H);
@@ -966,6 +968,7 @@
       clearTimeout(autoRoostTid);
       clearTimeout(tierDecayTid);
       clearTimeout(echoFlyTid);
+      clearTimeout(deathFadeTid);
       fading = false;
       ctx.clearRect(0, 0, SPRITE.W, SPRITE.H);
       el.style.transition = '';
@@ -1014,6 +1017,7 @@
       clearTimeout(autoRoostTid);
       clearTimeout(tierDecayTid);
       clearTimeout(echoFlyTid);
+      clearTimeout(deathFadeTid);
       removeFeeder(bat);
       const i = bats.indexOf(bat);
       if (i >= 0) bats.splice(i, 1);
@@ -1309,6 +1313,7 @@
   // Swarm (B keybind)
 
   function isTyping() {
+    if (window.Coterie && window.Coterie.isTypingContext) return window.Coterie.isTypingContext();
     const a = document.activeElement;
     if (!a) return false;
     if (a.isContentEditable) return true;
@@ -1373,8 +1378,13 @@
     if (reduced) removeAllClones();
     primary.getEl().style.display = enabled && !reduced ? '' : 'none';
     if (reduced && enabled) primary.setIdleStatic();
-    if (!reduced && enabled) startLoop();
+    if (!reduced && enabled) {
+      if (startReady && !primary.getState()) startPrimary();
+      else startLoop();
+    }
   }
+
+  let startReady = false;
 
   // Shared RAF loop: one frame drives every living bat
   function startLoop() {
@@ -1403,7 +1413,7 @@
     new MutationObserver(function () {
       const t = getTheme();
       if (t === theme) return;
-      preload(t, function () { theme = t; });
+      preload(t, function () { if (getTheme() === t) theme = t; });
     }).observe(document.body, { attributes: true, attributeFilter: ['data-md-color-scheme'] });
   }
 
@@ -1444,6 +1454,7 @@
       clearTimeout(resizeTid);
       resizeTid = setTimeout(function () {
         cleanupEchoPulse();
+        createEchoSvg();
         bats.forEach(function (b) {
           const s = b.getState();
           if (s === 'ROOSTING' || s === 'CURIOUS') b.flyToRoost();
@@ -1454,17 +1465,25 @@
     window.matchMedia('(prefers-reduced-motion: reduce)')
       .addEventListener('change', checkReduced);
 
-    const searchInput = document.querySelector('.md-search__input');
-    if (searchInput) {
-      searchInput.addEventListener('focus', function () {
-        bats.forEach(function (b) { b.getEl().style.visibility = 'hidden'; });
-      });
-      searchInput.addEventListener('blur', function () {
-        setTimeout(function () {
-          bats.forEach(function (b) { b.getEl().style.visibility = ''; });
-        }, 200);
-      });
+    /* Search sits in a shadow host that mounts late, so focus is checked through its
+       shadowRoot and listened for on document. */
+    function searchFocused() {
+      const ae = document.activeElement;
+      if (!ae) return false;
+      if (ae.closest && ae.closest('.md-search')) return true;
+      const inner = ae.shadowRoot && ae.shadowRoot.activeElement;
+      return !!(inner && inner.tagName === 'INPUT');
     }
+    document.addEventListener('focusin', function () {
+      if (!searchFocused()) return;
+      bats.forEach(function (b) { b.getEl().style.visibility = 'hidden'; });
+    });
+    document.addEventListener('focusout', function () {
+      setTimeout(function () {
+        if (searchFocused()) return;
+        bats.forEach(function (b) { b.getEl().style.visibility = ''; });
+      }, 200);
+    });
   }
 
   function init() {
@@ -1499,25 +1518,30 @@
         return;
       }
 
+      startReady = true;
       if (reduced) {
         primary.placeAt(roosts[0].x, roosts[0].y);
         primary.setIdleStatic();
         return;
       }
-
-      /* Resume from prior session: fly in from edge instead of full spawn */
-      let returning = false;
-      try { returning = localStorage.getItem('coterie-bat-active') === '1'; } catch (e) {}
-      if (returning) {
-        primary.spawnAtEdge();
-      } else {
-        primary.enter('SPAWNING');
-      }
-      try { localStorage.setItem('coterie-bat-active', '1'); } catch (e) {}
-
-      startLoop();
-      restoreClones();
+      startPrimary();
     });
+  }
+
+  /* Also entered when reduced motion turns off after loading with it on */
+  function startPrimary() {
+    /* Resume from prior session: fly in from edge instead of full spawn */
+    let returning = false;
+    try { returning = localStorage.getItem('coterie-bat-active') === '1'; } catch (e) {}
+    if (returning) {
+      primary.spawnAtEdge();
+    } else {
+      primary.enter('SPAWNING');
+    }
+    try { localStorage.setItem('coterie-bat-active', '1'); } catch (e) {}
+
+    startLoop();
+    restoreClones();
   }
 
   // Blood drip system (shared particle pool; scheduling lives per bat)
@@ -1636,9 +1660,9 @@
   let echoSvg = null;
   let echoPulses = [];
   let echoTicking = false;
+  let echoRafId = 0;
 
   function createEchoSvg() {
-    if (echoSvg && echoSvg.parentNode) return;
     if (!echoSvg) {
       echoSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       echoSvg.setAttribute('class', 'echo-overlay');
@@ -1646,7 +1670,7 @@
     }
     echoSvg.setAttribute('width', window.innerWidth);
     echoSvg.setAttribute('height', window.innerHeight);
-    document.body.appendChild(echoSvg);
+    if (!echoSvg.parentNode) document.body.appendChild(echoSvg);
   }
 
   function echoIsVisible(target) {
@@ -1840,7 +1864,7 @@
 
     if (!echoTicking) {
       echoTicking = true;
-      requestAnimationFrame(tickEchoPulse);
+      echoRafId = requestAnimationFrame(tickEchoPulse);
     }
 
     /* Curiosity cascade: the chirp wakes roosted neighbors as the wavefront reaches them */
@@ -1939,7 +1963,7 @@
     }
 
     if (echoPulses.length > 0) {
-      requestAnimationFrame(tickEchoPulse);
+      echoRafId = requestAnimationFrame(tickEchoPulse);
     } else {
       echoTicking = false;
     }
@@ -1958,6 +1982,7 @@
     if (!echoSvg) return;
     while (echoSvg.firstChild) echoSvg.removeChild(echoSvg.firstChild);
     echoPulses = [];
+    cancelAnimationFrame(echoRafId);
     echoTicking = false;
   }
 

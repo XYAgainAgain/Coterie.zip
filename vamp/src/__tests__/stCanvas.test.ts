@@ -280,15 +280,15 @@ describe('clocksForCanvas (All-Clocks aggregation)', () => {
   it('gathers consented members personal clocks (no shared clock here anymore)', () => {
     const src: ClocksSource = {
       roster: [
-        { name: 'Moe', consented: true, clocks: [clock('a', 'Heat'), clock('b', 'Frenzy')] },
-        { name: 'Lor', consented: true, clocks: [clock('c', 'Hunt')] },
+        { characterId: 'm', name: 'Moe', consented: true, clocks: [clock('a', 'Heat'), clock('b', 'Frenzy')] },
+        { characterId: 'l', name: 'Lor', consented: true, clocks: [clock('c', 'Hunt')] },
       ],
     };
     const out = clocksForCanvas(src);
     expect(out).not.toHaveProperty('shared');
     expect(out.members).toEqual([
-      { name: 'Moe', clocks: [clock('a', 'Heat'), clock('b', 'Frenzy')] },
-      { name: 'Lor', clocks: [clock('c', 'Hunt')] },
+      { characterId: 'm', name: 'Moe', clocks: [clock('a', 'Heat'), clock('b', 'Frenzy')] },
+      { characterId: 'l', name: 'Lor', clocks: [clock('c', 'Hunt')] },
     ]);
     expect(out.totalPersonal).toBe(3);
   });
@@ -296,13 +296,13 @@ describe('clocksForCanvas (All-Clocks aggregation)', () => {
   it('excludes locked members and members with no clocks', () => {
     const src: ClocksSource = {
       roster: [
-        { name: 'Locked', consented: false, clocks: [clock('x', 'Secret')] },
-        { name: 'Empty', consented: true, clocks: [] },
-        { name: 'Moe', consented: true, clocks: [clock('a', 'Heat')] },
+        { characterId: 'x', name: 'Locked', consented: false, clocks: [clock('x', 'Secret')] },
+        { characterId: 'e', name: 'Empty', consented: true, clocks: [] },
+        { characterId: 'm', name: 'Moe', consented: true, clocks: [clock('a', 'Heat')] },
       ],
     };
     const out = clocksForCanvas(src);
-    expect(out.members).toEqual([{ name: 'Moe', clocks: [clock('a', 'Heat')] }]);
+    expect(out.members).toEqual([{ characterId: 'm', name: 'Moe', clocks: [clock('a', 'Heat')] }]);
     expect(out.totalPersonal).toBe(1);
   });
 });

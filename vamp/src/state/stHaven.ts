@@ -112,9 +112,15 @@ export async function stGiftHavenItem(itemId: string, toCharacterId: string, rec
   let itemName = '';
   try {
     let sent = false;
+    let gone = false;
     await runTransaction(db, async (txn) => {
+      /* Contention retries re-run this callback, so outcome flags reset every attempt */
+      sent = false;
+      gone = false;
       const snap = await txn.get(ref);
       if (!snap.exists()) throw new Error('Coterie not found');
+      const members: CoterieMember[] = snap.data().members ?? [];
+      if (!members.some(m => m.characterId === toCharacterId)) { gone = true; return; }
       const haven: Item[] = snap.data().havenItems ?? [];
       const queue: Gift[] = snap.data().giftQueue ?? [];
       const target = haven.find(i => i.id === itemId);
@@ -136,6 +142,7 @@ export async function stGiftHavenItem(itemId: string, toCharacterId: string, rec
       txn.update(ref, { havenItems: nextHaven, giftQueue: [...queue, gift], updatedAt: serverTimestamp() });
       sent = true;
     });
+    if (gone) showToast(`${recipientName || 'That player'} is no longer in the Coterie; nothing was sent.`, 'warning');
     if (sent) forceToast(`Sent ${itemName} to ${recipientName || 'them'}.`, 'info');
     return sent;
   } catch (err) {

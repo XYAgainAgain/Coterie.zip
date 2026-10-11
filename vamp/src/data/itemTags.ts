@@ -98,6 +98,12 @@ export function tagDisplay(ref: TagRef): string {
   return ref.base;
 }
 
+/* Number inputs still accept "2.5" and "1e3", which tagNumber's parseInt would misread. */
+export function isWholeAtLeast(raw: string, min: number): boolean {
+  const v = raw.trim();
+  return /^\d+$/.test(v) && Number(v) >= min;
+}
+
 /* The numeric Harm/Armor/Use/etc. value a tag carries, or 0 if not that template. */
 export function tagNumber(ref: TagRef, base: string): number {
   if (ref.base !== base) return 0;

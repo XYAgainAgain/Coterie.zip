@@ -297,7 +297,7 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
           <button
             key={t}
             class={`vamp-mod-popover-form__type ${modType.value === t ? 'vamp-mod-popover-form__type--active' : ''}`}
-            onClick={() => { modType.value = t; modStats.value = []; }}
+            onClick={() => { modType.value = t; modStats.value = []; if (t === 'hold' && modValue.value < 1) modValue.value = 1; }}
           >
             {t.charAt(0).toUpperCase() + t.slice(1)}
           </button>

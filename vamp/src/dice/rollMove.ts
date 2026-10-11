@@ -398,10 +398,12 @@ export async function performQuickHeal(forced?: 'advantage' | 'disadvantage'): P
     const check = rollSingleCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
     const safe = applyHungerResult(check.value);
-    const maxHeal = superficialHealAmount(char.bp);
-    const newSuperficial = Math.max(0, char.harm.superficial - maxHeal);
-    const healed = char.harm.superficial - newSuperficial;
-    setHarm(newSuperficial, char.harm.aggravated);
+    /* Re-read after the animation: Harm edits made while the dice tumble must survive */
+    const now = character.value;
+    const maxHeal = superficialHealAmount(now.bp);
+    const newSuperficial = Math.max(0, now.harm.superficial - maxHeal);
+    const healed = now.harm.superficial - newSuperficial;
+    setHarm(newSuperficial, now.harm.aggravated);
     updateCharacter({ quickHealUsedThisScene: true });
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
@@ -427,18 +429,19 @@ export async function performBloodSurge(forced?: 'advantage' | 'disadvantage'): 
     const check = rollSingleCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
     const safe = applyHungerResult(check.value);
-    bloodSurge(char.bp);
+    const bp = character.value.bp;
+    bloodSurge(bp);
     const left = bloodSurgesRemaining.value;
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
-      h('span', { class: 'vamp-roll-toast__outcome' }, `1 Advantage armed + ${char.bp} banked`),
+      h('span', { class: 'vamp-roll-toast__outcome' }, `1 Advantage armed + ${bp} banked`),
       h('span', { class: 'vamp-roll-toast__sub' },
         `${safe ? 'Hunger held' : '+1 Hunger'} · ${left} Surge${left === 1 ? '' : 's'} left tonight`),
     );
     forceToast(message, 'info', 'Blood Surge', {
       duration: rollToastDuration(), bg: GOOD.bg, border: GOOD.border, isRoll: true,
     });
-    logCheck(check, 'Blood Surge', 'success', `Armed (+${char.bp})${safe ? '' : ' · +1 Hunger'}`);
+    logCheck(check, 'Blood Surge', 'success', `Armed (+${bp})${safe ? '' : ' · +1 Hunger'}`);
     return safe;
   } finally {
     rolling = false;

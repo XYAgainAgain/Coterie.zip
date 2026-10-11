@@ -154,6 +154,9 @@ function getSubSelectionOptions(name: string, char: CharacterState): string[] | 
   return typeof def.options === 'function' ? def.options(char) : def.options;
 }
 
+/* These BP 0 Playbooks can't raise BP with XP (blood-potency.md) */
+const BP_LOCKED_PLAYBOOKS = new Set(['Thin-Blood', 'Ghoul']);
+
 /* All rendered markdown here is from Coterie's verified JSON parsers (trusted content) */
 export function AdvancementPanel() {
   const data = gameData.value;
@@ -161,6 +164,9 @@ export function AdvancementPanel() {
   const pb = currentPlaybook.value;
   const isCreation = creationMode.value && creationStep.value === 'xp';
   const isEdit = editMode.value;
+  const bpLocked = BP_LOCKED_PLAYBOOKS.has(char.playbook);
+  /* Queued BP upgrades count toward the cap, or BP 4 could buy two that clamp to one */
+  const projectedBp = char.bp + char.pendingUpgrades.filter(u => u.type === 'bp').length;
   const cap = statCap.value;
 
   /* Snapshot starting Disciplines + set initial XP on first visit to XP step.
@@ -304,7 +310,8 @@ export function AdvancementPanel() {
 
   function purchaseBP() {
     const cur = character.value;
-    if (cur.xp < 10 || cur.bp >= 5 || cur.hunger !== 0) return;
+    const queued = cur.pendingUpgrades.filter(u => u.type === 'bp').length;
+    if (cur.xp < 10 || cur.bp + queued >= 5 || cur.hunger !== 0 || BP_LOCKED_PLAYBOOKS.has(cur.playbook)) return;
     if (isCreation) {
       updateCharacter({ bp: Math.min(5, cur.bp + 1), xp: cur.xp - 10 });
     } else {
@@ -574,16 +581,17 @@ export function AdvancementPanel() {
         <div class="vamp-adv-bp">
           <button
             class="vamp-advancement-acquire"
-            disabled={char.xp < 10 || char.bp >= 5 || char.hunger !== 0}
+            disabled={bpLocked || char.xp < 10 || projectedBp >= 5 || char.hunger !== 0}
             onClick={purchaseBP}
           >
-            Increase to BP {char.bp + 1}
+            Increase to BP {projectedBp + 1}
           </button>
-          {char.bp >= 5 && <p class="vamp-adv-bp__note">Blood Potency is at maximum.</p>}
-          {char.hunger !== 0 && char.bp < 5 && (
+          {bpLocked && <p class="vamp-adv-bp__note">{char.playbook}s can't raise Blood Potency with XP.</p>}
+          {!bpLocked && projectedBp >= 5 && <p class="vamp-adv-bp__note">Blood Potency is at maximum.</p>}
+          {!bpLocked && char.hunger !== 0 && projectedBp < 5 && (
             <p class="vamp-adv-bp__note">Requires 0 Hunger.</p>
           )}
-          {!isCreation && char.bp < 5 && char.hunger === 0 && char.xp >= 10 && (
+          {!bpLocked && !isCreation && projectedBp < 5 && char.hunger === 0 && char.xp >= 10 && (
             <p class="vamp-adv-bp__note">Applies on New Night.</p>
           )}
         </div>

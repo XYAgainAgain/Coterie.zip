@@ -96,6 +96,11 @@ function disciplineStepDone(c: { playbook: string; unlockedDisciplines: string[]
   return userPicks >= required;
 }
 
+/* A Conviction pairs with the Touchstone at the same index */
+export function completeConvictionPairs(c: { convictions: string[]; touchstones: { name: string }[] }): number {
+  return c.convictions.filter((cv, i) => cv.trim() !== '' && (c.touchstones[i]?.name ?? '').trim() !== '').length;
+}
+
 export const stepComplete = computed<Record<CreationStep, boolean>>(() => {
   const c = character.value;
   const statsAssigned = c.archetypeName !== '' && !Object.values(c.stats).some(v => isNaN(v));
@@ -105,8 +110,7 @@ export const stepComplete = computed<Record<CreationStep, boolean>>(() => {
     age: c.ageBracket !== '',
     predator: c.predatorType !== '' || predatorSkippable(c.ageBracket, c.playbook),
     disciplines: disciplineStepDone(c),
-    convictions: c.convictions.filter(cv => cv.trim() !== '').length >= 2
-      && c.touchstones.filter(t => t.name.trim() !== '').length >= 2,
+    convictions: completeConvictionPairs(c) >= 2,
     xp: true,
   };
 });

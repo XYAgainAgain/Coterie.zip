@@ -7,6 +7,9 @@ import type { Note } from '../state/character';
 import { renderUserMarkdown } from '../data/transforms';
 import { debounce } from '../utils/debounce';
 
+/* A private drag type, so dropping selected text like "99" on a card can't reorder notes */
+const NOTE_DRAG_TYPE = 'application/x-vamp-note';
+
 // All rendered markdown comes from user-authored note content (trusted, not external)
 
 function NoteCard({ note, index, onMaximize }: {
@@ -45,7 +48,7 @@ function NoteCard({ note, index, onMaximize }: {
 
   function handleDragStart(e: DragEvent) {
     e.dataTransfer!.effectAllowed = 'move';
-    e.dataTransfer!.setData('text/plain', String(index));
+    e.dataTransfer!.setData(NOTE_DRAG_TYPE, String(index));
     (e.currentTarget as HTMLElement).classList.add('vamp-note--dragging');
   }
 
@@ -66,7 +69,7 @@ function NoteCard({ note, index, onMaximize }: {
   function handleDrop(e: DragEvent) {
     e.preventDefault();
     dragOver.value = false;
-    const fromIndex = parseInt(e.dataTransfer!.getData('text/plain'), 10);
+    const fromIndex = parseInt(e.dataTransfer!.getData(NOTE_DRAG_TYPE), 10);
     if (!isNaN(fromIndex) && fromIndex !== index) {
       reorderNotes(fromIndex, index);
     }
@@ -224,7 +227,7 @@ function NewNoteWidget({ onCreate }: { onCreate: () => void }) {
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Enter') handleCreate();
+    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') handleCreate();
     if (e.key === 'Escape') { active.value = false; title.value = ''; }
   }
 

@@ -107,6 +107,7 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
       onDragEnd();
       el.classList.remove('is-dragging', 'is-invalid');
       void el.offsetWidth; // flush the transition:none removal before animating the snap
@@ -135,8 +136,12 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
       const timer = window.setTimeout(finish, 240); // fallback when the snap distance is zero (no transitionend)
     };
 
+    /* A cancelled gesture snaps back instead of committing the last previewed cell */
+    const cancel = () => { target = null; up(); };
+
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   }
 
   /* Pointer-resize from the corner grip: freeze the rect at grab, translate the pointer delta
@@ -162,10 +167,12 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       onResizeEnd();
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
 
   const style = {

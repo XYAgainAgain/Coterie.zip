@@ -35,10 +35,13 @@ export const huntingStat = computed<StatName | null>(() => {
 });
 
 /* Disciplines auto-granted by Playbook text (e.g. "granted", "exclusive access") */
-export const grantedDisciplineSlugs = computed<Set<string>>(() => {
-  const pb = currentPlaybook.value;
-  const pt = currentPredatorType.value;
-  const data = gameData.value;
+export const grantedDisciplineSlugs = computed<Set<string>>(() =>
+  computeGrantedDisciplineSlugs(currentPlaybook.value, currentPredatorType.value, gameData.value),
+);
+
+export function computeGrantedDisciplineSlugs(
+  pb: Playbook | null, pt: PredatorType | null, data: GameData | null,
+): Set<string> {
   if (!pb || !data) return new Set();
 
   const granted = new Set<string>();
@@ -64,14 +67,47 @@ export const grantedDisciplineSlugs = computed<Set<string>>(() => {
     );
     if (ptDisc) {
       const pbOptionSlugs = linkedNames.map(n => slugify(n));
-      if (!pbOptionSlugs.includes(ptDisc.slug)) {
+      /* Mirrors getDisciplineConfig: "Choose any N" or no linked names means every Discipline is an option */
+      const optionsAreAll = pb.name !== 'Thin-Blood'
+        && (/choose\s+any\s+\d+/i.test(raw) || linkedNames.length === 0);
+      if (!optionsAreAll && !pbOptionSlugs.includes(ptDisc.slug)) {
         granted.add(ptDisc.slug);
       }
     }
   }
 
   return granted;
-});
+}
+
+/* A Discipline the old PT auto-granted leaves with it (Powers included) unless the new PT or
+   the Playbook still grants it; a Discipline the player picked is never touched. */
+export function predatorTypeChangePatch(newPtName: string): Partial<CharacterState> {
+  const patch: Partial<CharacterState> = { predatorType: newPtName };
+  const data = gameData.value;
+  const pb = currentPlaybook.value;
+  const c = character.value;
+  if (!data || !pb || newPtName === c.predatorType) return patch;
+
+  const oldGranted = computeGrantedDisciplineSlugs(pb, currentPredatorType.value, data);
+  const newPt = data.predatorTypes.find(p => p.name === newPtName) ?? null;
+  const newGranted = computeGrantedDisciplineSlugs(pb, newPt, data);
+  const dropped = [...oldGranted].filter(s => !newGranted.has(s));
+  if (dropped.length === 0) return patch;
+
+  const unlocked = c.unlockedDisciplines.filter(s => !dropped.includes(s));
+  const keptDiscs = data.disciplines.filter(d => unlocked.includes(d.slug));
+  const droppedDiscs = data.disciplines.filter(d => dropped.includes(d.slug));
+  const keptPowers = new Set(keptDiscs.flatMap(d => d.powers.map(p => p.name)));
+  const keptPP = new Set(keptDiscs.flatMap(d => (d.projectPowers ?? []).map(p => p.name)));
+  const droppedPowers = new Set(droppedDiscs.flatMap(d => d.powers.map(p => p.name)));
+  const droppedPP = new Set(droppedDiscs.flatMap(d => (d.projectPowers ?? []).map(p => p.name)));
+  return {
+    ...patch,
+    unlockedDisciplines: unlocked,
+    knownPowers: c.knownPowers.filter(n => !droppedPowers.has(n) || keptPowers.has(n)),
+    knownProjectPowers: c.knownProjectPowers.filter(n => !droppedPP.has(n) || keptPP.has(n)),
+  };
+}
 
 /* All Discipline slugs listed on the Playbook text + PT Discipline = "starting" for XP cost */
 export const startingDisciplineSlugs = computed<Set<string>>(() => {

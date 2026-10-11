@@ -2,7 +2,10 @@
 (function() {
   'use strict';
   try {
-    const scope = new URL('.', location).pathname;
+    /* Same scope Material uses: the site root via the page's __config base */
+    let scopeUrl = new URL(JSON.parse(document.getElementById('__config').textContent).base, location);
+    if (!scopeUrl.pathname.endsWith('/')) scopeUrl = new URL(scopeUrl.pathname + '/', location);
+    const scope = scopeUrl.pathname;
     const key = `${scope}.__palette`;
     const stored = localStorage.getItem(key);
     if (!stored && window.matchMedia('(prefers-contrast: more)').matches) {
@@ -819,6 +822,7 @@ window.Coterie.isTypingContext = function() {
   let navBound = false;
   let lastKeyTime = 0;
   const KEY_DEBOUNCE = 100;
+  const NAV_BOTTOM_KEY = 'coterie-nav-bottom';
 
   function getScrollBehavior() {
     return smoothScroll ? 'smooth' : 'auto';
@@ -828,7 +832,13 @@ window.Coterie.isTypingContext = function() {
     /* Click footer <a> instead of setting location.href so SPA nav works */
     const cls = direction === 1 ? '.md-footer__link--next' : '.md-footer__link--prev';
     const footerLink = document.querySelector(cls);
-    if (footerLink) { footerLink.click(); return; }
+    if (footerLink) {
+      if (direction === -1) {
+        try { sessionStorage.setItem(NAV_BOTTOM_KEY, String(Date.now())); } catch (e) {}
+      }
+      footerLink.click();
+      return;
+    }
     /* Fallback to <link rel> if footer buttons aren't present */
     const rel = direction === 1 ? 'next' : 'prev';
     const link = document.querySelector(`link[rel="${rel}"]`);
@@ -877,8 +887,16 @@ window.Coterie.isTypingContext = function() {
   }
 
   function handleNavBottom() {
-    if (window.location.hash !== '#__nav-bottom') return;
-    history.replaceState(null, '', window.location.pathname);
+    /* The flag is set only by the footer-link path and expires so a stale one can't misfire */
+    let flagged = false;
+    try {
+      const t = parseInt(sessionStorage.getItem(NAV_BOTTOM_KEY), 10);
+      flagged = t > 0 && Date.now() - t < 5000;
+      sessionStorage.removeItem(NAV_BOTTOM_KEY);
+    } catch (e) {}
+    const hashed = window.location.hash === '#__nav-bottom';
+    if (!hashed && !flagged) return;
+    if (hashed) history.replaceState(null, '', window.location.pathname + window.location.search);
     const content = document.querySelector('.md-content');
     if (!content) return;
     const headings = content.querySelectorAll('h1, h2, h3');
@@ -923,6 +941,7 @@ window.Coterie.isTypingContext = function() {
 
     document.addEventListener('keydown', function(e) {
       if (window.Coterie.isTypingContext()) return;
+      if (document.body.classList.contains('glightbox-open') || document.documentElement.classList.contains('glightbox-open')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest && e.target.closest('pre, code, .md-typeset__scrollwrap')) return;
       const digitMatch = e.code && e.code.match(/^Digit([1-5])$/);
@@ -1081,7 +1100,7 @@ window.Coterie.isTypingContext = function() {
     btn.classList.add('playing');
     btn.setAttribute('aria-pressed', 'true');
     audioEl.play().catch(function() {
-      stopPlayback();
+      if (activeBtn === btn) stopPlayback();
     });
   }
 

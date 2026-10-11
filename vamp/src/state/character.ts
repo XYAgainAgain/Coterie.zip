@@ -314,8 +314,11 @@ export function setHunger(hunger: number) {
   character.value = { ...character.value, hunger: Math.max(0, Math.min(5, hunger)) };
 }
 
+/* BP drives max HP, so lowering it re-clamps Harm to the new track. */
 export function setBP(bp: number) {
-  character.value = { ...character.value, bp: Math.max(0, Math.min(5, bp)) };
+  const next = { ...character.value, bp: Math.max(0, Math.min(5, bp)) };
+  next.harm = clampHarm(next, next.harm.superficial, next.harm.aggravated);
+  character.value = next;
 }
 
 export function setXP(xp: number) {
@@ -345,13 +348,17 @@ export function maxHPFor(char: CharacterState): number {
   return (BP_HP[char.bp] ?? 6) + fortitudeBonusHP(char);
 }
 
-export function setHarm(superficial: number, aggravated: number) {
-  const hp = maxHPFor(character.value);
+function clampHarm(char: CharacterState, superficial: number, aggravated: number): CharacterState['harm'] {
+  const hp = maxHPFor(char);
   const agg = Math.min(Math.max(0, aggravated), hp);
   const sup = Math.min(Math.max(0, superficial), hp - agg);
+  return { superficial: sup, aggravated: agg };
+}
+
+export function setHarm(superficial: number, aggravated: number) {
   character.value = {
     ...character.value,
-    harm: { superficial: sup, aggravated: agg },
+    harm: clampHarm(character.value, superficial, aggravated),
   };
 }
 
@@ -907,10 +914,12 @@ export function receiveItem(item: Item) {
   setItems([...character.value.items, item]);
 }
 
-/* Reparent a container's children to loose. Called before a container leaves the
-   inventory (gift) so its contents don't strand on a departed parent. */
+/* Reparent a container's children to wherever the container lived, like removeItem. Called
+   before a container leaves the inventory (gift) so its contents don't strand. */
 export function freeContainerChildren(containerId: string) {
-  setItems(character.value.items.map(i => i.containerId === containerId ? { ...i, containerId: null } : i));
+  const items = character.value.items;
+  const fallback = items.find(i => i.id === containerId)?.containerId ?? null;
+  setItems(items.map(i => i.containerId === containerId ? { ...i, containerId: fallback } : i));
 }
 
 /* Append several received items at once, skipping ids already present (idempotent like

@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
-import { useRef, useEffect } from 'preact/hooks';
-import { stState, updateStNote, removeStNote } from '../../../state/stState';
+import { useRef, useLayoutEffect } from 'preact/hooks';
+import { stState, updateStNote, removeStNote, flushStState } from '../../../state/stState';
 import { renderUserMarkdown } from '../../../data/transforms';
 import { debounce } from '../../../utils/debounce';
 
@@ -18,7 +18,13 @@ export function StNotesTile({ noteId }: { noteId: string }) {
   const save = useRef(
     debounce((text: string) => { saved.current = text; updateStNote(noteId, text); }, 3000)
   ).current;
-  useEffect(() => () => save.flush(), []);
+  /* Layout cleanup so the flush lands before StDashboard's after-paint reset blanks the store;
+     pagehide must flush both debounces, since the store's own pagehide handler runs first. */
+  useLayoutEffect(() => {
+    const onHide = () => { save.flush(); flushStState(); };
+    window.addEventListener('pagehide', onHide);
+    return () => { window.removeEventListener('pagehide', onHide); save.flush(); };
+  }, []);
 
   if (!note) return <p class="vamp-st-tile__empty">This note was deleted.</p>;
 

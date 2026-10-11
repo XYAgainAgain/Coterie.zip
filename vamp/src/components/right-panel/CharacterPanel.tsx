@@ -1,7 +1,10 @@
 /* All rendered markdown is from Coterie's verified JSON parsers (trusted content, duh) */
 
 import { useRef, useEffect } from 'preact/hooks';
-import { currentPlaybook, currentPredatorType, currentAgeBracket, gameData, baaliGrantedBaneEntries } from '../../state/derived';
+import {
+  currentPlaybook, currentPredatorType, currentAgeBracket, gameData, baaliGrantedBaneEntries,
+  predatorTypeChangePatch,
+} from '../../state/derived';
 import { character, updateCharacter, type GhoulPatron } from '../../state/character';
 import { editMode, viewingOtherSheet } from '../../state/ui';
 import { creationMode, creationStep } from '../../state/creation';
@@ -355,8 +358,8 @@ function AgeBracketSection({ creating, focused }: { creating: boolean; focused: 
       onChange={(e) => {
         const val = (e.target as HTMLSelectElement).value;
         const bracket = data?.ageBrackets.find(b => b.name === val);
-        if (!bracket) return;
-        updateCharacter({ ...ageBracketPatch(bracket), predatorType: '' });
+        if (!bracket || bracket.name === char.ageBracket) return;
+        updateCharacter({ ...ageBracketPatch(bracket), ...predatorTypeChangePatch('') });
       }}
     >
       <option value="">Choose Age</option>
@@ -431,7 +434,7 @@ function PredatorTypeSection({ creating, focused }: { creating: boolean; focused
       disabled={isGhoul}
       onClick={(e) => e.stopPropagation()}
       onChange={(e) => {
-        updateCharacter({ predatorType: (e.target as HTMLSelectElement).value });
+        updateCharacter(predatorTypeChangePatch((e.target as HTMLSelectElement).value));
       }}
     >
       <option value="">{isGhoul ? 'None' : canSkip ? 'None (optional)' : 'Choose Predator Type'}</option>

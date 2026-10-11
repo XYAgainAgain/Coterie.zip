@@ -5,7 +5,8 @@ import { coterieState } from '../../../state/coterie';
 import { stSetMemberInitiative } from '../../../state/stHaven';
 import {
   addOpponent, renameOpponent, setOpponentTpr, removeOpponent, setTurnPosition,
-  nextTurn, prevTurn, mergeLadder,
+  nextTurn, prevTurn, mergeLadder, resolveTurn, keepCurrent,
+  type InitiativeState,
   type PcLadderInput, type LadderRow,
 } from '../../../state/stInitiativeLogic';
 import type { StRosterEntry } from '../../../state/stRosterLogic';
@@ -52,8 +53,9 @@ function PcRow({ row, current }: { row: PcRowT; current: boolean }) {
 /* One turn entry of an ST opponent. Every row of an opponent carries the same shared controls
    (rename, TPR, remove), so any row edits the whole opponent live. The colored edge bar + badge
    keep same-color rows recognizable; the grip starts a pointer drag handled by the parent. */
-function NpcRow({ row, current, dragging, pcCount, onGripDown }: {
+function NpcRow({ row, current, dragging, pcCount, onGripDown, apply }: {
   row: NpcRowT; current: boolean; dragging: boolean; pcCount: number; onGripDown: (e: PointerEvent, turnId: string) => void;
+  apply: (next: InitiativeState) => void;
 }) {
   const confirmDel = useSignal(false);
   const init = () => stState.value.initiative;
@@ -74,27 +76,27 @@ function NpcRow({ row, current, dragging, pcCount, onGripDown }: {
       />
       {row.badge && <span class="vamp-st-init__seq" aria-hidden="true">{row.badge}</span>}
       <span class="vamp-st-init__tpr" title="Turns Per Round: how many turns this opponent gets">
-        <button class="vamp-st-init__step" aria-label="Fewer turns per round" onClick={() => setStInitiative(setOpponentTpr(init(), row.opponentId, row.tpr - 1, pcCount))}>−</button>
+        <button class="vamp-st-init__step" aria-label="Fewer turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr - 1, pcCount))}>−</button>
         <span class="vamp-st-init__tpr-badge">TPR {row.tpr}</span>
-        <button class="vamp-st-init__step" aria-label="More turns per round" onClick={() => setStInitiative(setOpponentTpr(init(), row.opponentId, row.tpr + 1, pcCount))}>+</button>
+        <button class="vamp-st-init__step" aria-label="More turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr + 1, pcCount))}>+</button>
       </span>
       <button
         class={`vamp-st-btn vamp-st-btn--del ${confirmDel.value ? 'is-danger' : ''}`}
         onMouseLeave={() => { confirmDel.value = false; }}
-        onClick={() => { confirmDel.value ? setStInitiative(removeOpponent(init(), row.opponentId)) : (confirmDel.value = true); }}
+        onClick={() => { confirmDel.value ? apply(removeOpponent(init(), row.opponentId)) : (confirmDel.value = true); }}
         aria-label={`Remove ${row.baseName || 'opponent'}`}
       >{confirmDel.value ? '?' : '×'}</button>
     </div>
   );
 }
 
-function AddForm({ pcCount }: { pcCount: number }) {
+function AddForm({ pcCount, apply }: { pcCount: number; apply: (next: InitiativeState) => void }) {
   const name = useSignal('');
   const tpr = useSignal('1');
 
   function commit() {
     if (!name.value.trim()) return;
-    setStInitiative(addOpponent(stState.value.initiative, name.value, Math.trunc(Number(tpr.value)) || 1, pcCount));
+    apply(addOpponent(stState.value.initiative, name.value, Math.trunc(Number(tpr.value)) || 1, pcCount));
     name.value = '';
     tpr.value = '1';
   }
@@ -139,8 +141,11 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
 
   const merged = mergeLadder(pcs, st);
   const count = merged.length;
-  const turn = count ? Math.min(st.turn, count - 1) : 0;
+  const keys = merged.map(r => r.key);
+  const turn = resolveTurn(st, count, keys);
   const currentName = count ? (merged[turn].name || 'Unnamed') : '—';
+
+  const apply = (next: InitiativeState) => setStInitiative(keepCurrent(stState.value.initiative, next, pcs));
 
   /* Pointer-drag a turn entry: track the pointer, compute the insert index from row midpoints,
      preview it with a drop line, and commit on release. The whole ladder is a drop zone (the old
@@ -177,7 +182,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
       if (to < 0 || from < 0) return;
       /* Insert before the drop target; removing the dragged row shifts a later target down one. */
       const insertIndex = from < to ? to - 1 : to;
-      setStInitiative(setTurnPosition(stState.value.initiative, pcs, turnId, insertIndex));
+      apply(setTurnPosition(stState.value.initiative, pcs, turnId, insertIndex));
     };
     /* pointercancel (touch gesture stolen, focus loss, right-click) aborts without committing;
        teardown still runs so listeners never leak into the next drag. */
@@ -193,12 +198,12 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
   return (
     <div class="vamp-st-init">
       <div class="vamp-st-init__controls">
-        <button class="vamp-st-btn" disabled={!count} onClick={() => setStInitiative(prevTurn(st, count))} aria-label="Previous turn">‹ Prev</button>
+        <button class="vamp-st-btn" disabled={!count} onClick={() => setStInitiative(prevTurn(st, count, keys))} aria-label="Previous turn">‹ Prev</button>
         <div class="vamp-st-init__status">
           <span class="vamp-st-init__round">Round {st.round}</span>
           <span class="vamp-st-init__turn" title="Whose turn it is">{currentName}</span>
         </div>
-        <button class="vamp-st-btn vamp-st-btn--primary" disabled={!count} onClick={() => setStInitiative(nextTurn(st, count))} aria-label="Next turn">Next ›</button>
+        <button class="vamp-st-btn vamp-st-btn--primary" disabled={!count} onClick={() => setStInitiative(nextTurn(st, count, keys))} aria-label="Next turn">Next ›</button>
       </div>
 
       <div class={`vamp-st-init__list ${dragging != null ? 'is-dragging-active' : ''}`} ref={listRef}>
@@ -207,7 +212,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
           if (showLineAt(i)) nodes.push(<div key={`line:${i}`} class="vamp-st-init__dropline" aria-hidden="true" />);
           nodes.push(r.kind === 'pc'
             ? <PcRow key={r.key} row={r} current={i === turn} />
-            : <NpcRow key={r.key} row={r} current={i === turn} dragging={dragging === r.turnId} pcCount={pcs.length} onGripDown={onGripDown} />);
+            : <NpcRow key={r.key} row={r} current={i === turn} dragging={dragging === r.turnId} pcCount={pcs.length} onGripDown={onGripDown} apply={apply} />);
           if (i === count - 1 && showLineAt(count)) nodes.push(<div key="line:tail" class="vamp-st-init__dropline" aria-hidden="true" />);
           return nodes;
         }) : (
@@ -215,7 +220,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
         )}
       </div>
 
-      <AddForm pcCount={pcs.length} />
+      <AddForm pcCount={pcs.length} apply={apply} />
     </div>
   );
 }

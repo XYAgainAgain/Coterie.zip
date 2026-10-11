@@ -642,12 +642,17 @@ function BuyModeDisciplineList() {
 
   const allDisciplines = data.disciplines;
   const unlocked = new Set(char.unlockedDisciplines);
+  const pendingAccess = new Set(
+    char.pendingUpgrades.filter(u => u.type === 'discipline-access' && u.slug).map(u => u.slug!),
+  );
 
   function handleBuyAccess(slug: string) {
     if (isExclusiveDiscipline(slug)) return;
     const cost = disciplineAccessCost(slug);
     const cur = character.value;
     if (cur.xp < cost) return;
+    if (cur.unlockedDisciplines.includes(slug)
+      || cur.pendingUpgrades.some(u => u.type === 'discipline-access' && u.slug === slug)) return;
     setXP(cur.xp - cost);
     if (creationMode.value) {
       updateCharacter({ unlockedDisciplines: [...character.value.unlockedDisciplines, slug] });
@@ -680,6 +685,7 @@ function BuyModeDisciplineList() {
         const isUnlocked = unlocked.has(disc.slug);
         const cost = disciplineAccessCost(disc.slug);
         const isStarting = startingDisciplineSlugs.value.has(disc.slug);
+        const isPending = pendingAccess.has(disc.slug);
 
         if (isUnlocked) {
           return (
@@ -698,10 +704,10 @@ function BuyModeDisciplineList() {
               <span class="vamp-disc__name">{disc.name}</span>
               <button
                 class="vamp-btn vamp-btn--sm vamp-btn--buy"
-                disabled={char.xp < cost}
+                disabled={isPending || char.xp < cost}
                 onClick={() => handleBuyAccess(disc.slug)}
               >
-                {cost} XP{isStarting ? '' : ' (non-starting)'}
+                {isPending ? 'Pending' : `${cost} XP${isStarting ? '' : ' (non-starting)'}`}
               </button>
             </div>
           </div>

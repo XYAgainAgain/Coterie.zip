@@ -1,7 +1,8 @@
 {% extends "main.html" %}
 {% block content %}
   <script>
-    if (location.pathname.startsWith('/vamp/')) {
+    var onVampRoot = location.pathname === '/vamp/' || location.pathname === '/vamp/index.html';
+    if (location.pathname.startsWith('/vamp/') && !onVampRoot) {
       sessionStorage.setItem('vamp-redirect', location.pathname + location.search + location.hash);
       location.replace('/vamp/');
     }

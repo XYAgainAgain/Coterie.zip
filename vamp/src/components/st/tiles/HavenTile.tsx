@@ -4,7 +4,7 @@ import { activeCoterie } from '../../../state/persistence';
 import { gameData } from '../../../state/derived';
 import { ItemEditor, prefillTagsForType, type ItemStore } from '../../PossessionsTab';
 import { stAddHavenItem, stUpdateHavenItem, stRemoveHavenItem, stAdjustHavenItemQty, stGiftHavenItem } from '../../../state/stHaven';
-import { HAVEN_ID, RANGE_BANDS } from '../../../data/itemTags';
+import { HAVEN_ID, RANGE_BANDS, isWholeAtLeast } from '../../../data/itemTags';
 import { ITEM_TYPES, type Item, type ItemType, type ItemTag } from '../../../data/types';
 import type { StRosterEntry } from '../../../state/stRosterLogic';
 
@@ -44,8 +44,8 @@ function AddHavenForm() {
 
   const t = type.value;
   const valid = !!name.value.trim() && !!t
-    && (t !== 'Weapon' || (harm.value !== '' && Number(harm.value) >= 0))
-    && (t !== 'Wearable' || armor.value !== true || (armorN.value !== '' && Number(armorN.value) >= 1));
+    && (t !== 'Weapon' || isWholeAtLeast(harm.value, 0))
+    && (t !== 'Wearable' || armor.value !== true || isWholeAtLeast(armorN.value, 1));
 
   function reset() {
     open.value = false; name.value = ''; type.value = ''; harm.value = '';

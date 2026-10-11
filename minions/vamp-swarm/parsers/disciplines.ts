@@ -10,6 +10,8 @@ const SKIP_FILES = new Set(['general-rules.md']);
 
 const LEVEL_RE = /^Level (\d)$/;
 const PERK_RE = /\(Discipline Perk\)/;
+/* Drop "(Passive)"-style tags without gluing the words around a mid-name parenthetical */
+const stripTags = (heading: string) => heading.replace(/\s*\([^)]*\)/g, '').replace(/\s{2,}/g, ' ').trim();
 const REQS_RE = /^\*{3}Requirements:\*{2}\s+(.+)\*$/;
 
 const PROJECT_POWER_SECTIONS: Record<string, ProjectPowerType> = {
@@ -87,6 +89,8 @@ function parsePowersFromLevel(levelSection: Section, level: number): Power[] {
       const body = bodyParts.join('').trim();
       if (body) {
         powers.push({ name: currentName, level, tags: currentTags, body });
+      } else {
+        console.warn(`[Disciplines] Level ${level} Power "${currentName}" has no body; skipped`);
       }
     }
     currentName = null;
@@ -98,7 +102,7 @@ function parsePowersFromLevel(levelSection: Section, level: number): Power[] {
     if (t.type === 'heading' && (t as Tokens.Heading).depth === 3) {
       flush();
       const heading = plainText(t).trim();
-      currentName = heading.replace(/\s*\([^)]*\)\s*/g, '').trim();
+      currentName = stripTags(heading);
       currentTags = extractTags(heading);
     } else if (currentName) {
       if (t.type === 'hr') continue;
@@ -122,6 +126,8 @@ function parseProjectPowerEntries(levelSection: Section, level: number, type: Pr
       const body = bodyParts.join('').trim();
       if (body) {
         entries.push({ name: currentName, level, tags: currentTags, requirements, body, type });
+      } else {
+        console.warn(`[Disciplines] Level ${level} ${type} "${currentName}" has no body; skipped`);
       }
     }
     currentName = null;
@@ -134,7 +140,7 @@ function parseProjectPowerEntries(levelSection: Section, level: number, type: Pr
     if (t.type === 'heading' && (t as Tokens.Heading).depth === 4) {
       flush();
       const heading = plainText(t).trim();
-      currentName = heading.replace(/\s*\([^)]*\)\s*/g, '').trim();
+      currentName = stripTags(heading);
       currentTags = extractTags(heading);
     } else if (currentName) {
       if (t.type === 'hr') continue;
@@ -193,11 +199,17 @@ function parseDiscipline(filePath: string, slug: string): Discipline {
     }
 
     const ppType = PROJECT_POWER_SECTIONS[section.name];
+    if (!ppType && /^Level\b/i.test(section.name)) {
+      console.warn(`[Disciplines > ${slug}] Unrecognized level heading "${section.name}"; its Powers were skipped`);
+    }
     if (ppType) {
       const levelSections = splitByHeadingSafe(section.tokens, 3);
       for (const lvlSec of levelSections) {
         const lvlMatch = lvlSec.name.match(LEVEL_RE);
-        if (!lvlMatch) continue;
+        if (!lvlMatch) {
+          if (/^Level\b/i.test(lvlSec.name)) console.warn(`[Disciplines > ${slug}] Unrecognized ${ppType} level heading "${lvlSec.name}"; skipped`);
+          continue;
+        }
         const level = parseInt(lvlMatch[1], 10);
         projectPowers.push(...parseProjectPowerEntries(lvlSec, level, ppType));
       }

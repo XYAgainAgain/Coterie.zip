@@ -130,8 +130,11 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 
 /* The sheet display and the crop editor share this transform so framing is WYSIWYG.
    transform-origin tracks the focal point so zoom pivots on the chosen spot. */
-export function cropStyle(p: Portrait): string {
-  return `object-position: ${p.x}% ${p.y}%; transform: scale(${p.scale}); transform-origin: ${p.x}% ${p.y}%;`;
+export function cropStyle(p: Pick<Portrait, 'x' | 'y' | 'scale'>): string {
+  /* Viewed sheets carry another owner's data, so only finite numbers reach the style string */
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const x = num(p.x, 50), y = num(p.y, 50), scale = num(p.scale, 1);
+  return `object-position: ${x}% ${y}%; transform: scale(${scale}); transform-origin: ${x}% ${y}%;`;
 }
 
 function PortraitLightbox({ portraits, start, name, onClose }: { portraits: Portrait[]; start: number; name: string; onClose: () => void }) {
@@ -272,7 +275,7 @@ function PortraitCropFrame({ portrait, index, name }: { portrait: Portrait; inde
         src={portrait.url}
         alt={name}
         draggable={false}
-        style={`object-position: ${d.x}% ${d.y}%; transform: scale(${d.scale}); transform-origin: ${d.x}% ${d.y}%;`}
+        style={cropStyle(d)}
       />
       <div class="vamp-portrait-crop__grid" aria-hidden="true" />
     </div>

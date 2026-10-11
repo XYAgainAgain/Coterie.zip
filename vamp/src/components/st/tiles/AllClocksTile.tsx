@@ -89,9 +89,11 @@ export function AllClocksTile({ roster }: { roster: StRosterEntry[] }) {
   const { members, totalPersonal } = clocksForCanvas({ roster });
   const stClocks = stState.value.clocks;
 
-  const fill = (id: string) => setStClocks(stClocks.map(c => (c.id === id ? { ...c, filled: Math.min(c.segments, c.filled + 1) } : c)));
-  const unfill = (id: string) => setStClocks(stClocks.map(c => (c.id === id ? { ...c, filled: Math.max(0, c.filled - 1) } : c)));
-  const remove = (id: string) => setStClocks(stClocks.filter(c => c.id !== id));
+  /* Handlers read the live clocks, not the render snapshot, so rapid clicks never clobber each other. */
+  const patch = (id: string, fn: (c: Clock) => Clock) => setStClocks(stState.value.clocks.map(c => (c.id === id ? fn(c) : c)));
+  const fill = (id: string) => patch(id, c => ({ ...c, filled: Math.min(c.segments, c.filled + 1) }));
+  const unfill = (id: string) => patch(id, c => ({ ...c, filled: Math.max(0, c.filled - 1) }));
+  const remove = (id: string) => setStClocks(stState.value.clocks.filter(c => c.id !== id));
 
   return (
     <div class="vamp-st-clocks">
@@ -108,7 +110,7 @@ export function AllClocksTile({ roster }: { roster: StRosterEntry[] }) {
       {totalPersonal === 0
         ? <p class="vamp-st-tile__empty">No personal clocks among consented members yet.</p>
         : members.map(m => (
-            <div class="vamp-st-clocks__group" key={m.name}>
+            <div class="vamp-st-clocks__group" key={m.characterId}>
               <h4 class="vamp-st-clocks__heading">{m.name}</h4>
               <div class="vamp-st-clocks__grid">
                 {m.clocks.map(c => <ClockDisplay key={c.id} clock={c} onFill={noop} onUnfill={noop} />)}

@@ -545,6 +545,12 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
     onDone();
   }
 
+  /* Chrome fires blur when the focused input is removed, which would run save() */
+  function cancel() {
+    done.value = true;
+    onDone();
+  }
+
   return (
     <div class="vamp-debt vamp-debt--new">
       <div class="vamp-pip vamp-pip--empty" />
@@ -557,7 +563,7 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
           onInput={(e) => { who.value = (e.target as HTMLInputElement).value; }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') save();
-            if (e.key === 'Escape') onDone();
+            if (e.key === 'Escape') cancel();
           }}
         />
         <input
@@ -568,7 +574,7 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
           onBlur={save}
           onKeyDown={(e) => {
             if (e.key === 'Enter') save();
-            if (e.key === 'Escape') onDone();
+            if (e.key === 'Escape') cancel();
           }}
         />
       </span>
@@ -1734,6 +1740,8 @@ export function CharacterSheet({ slug }: { slug?: string }) {
   const isViewing = viewingOtherSheet.value;
 
   useEffect(() => {
+    /* A superseded load's .finally is ignored, so every early exit must clear the spinner */
+    loading.value = false;
     if (isViewing) return;
     if (!slug || slug === 'new') return;
 
@@ -1744,15 +1752,17 @@ export function CharacterSheet({ slug }: { slug?: string }) {
 
     loading.value = true;
     loadError.value = null;
+    /* A superseded load still resolves; only the latest slug's load may touch this sheet */
+    let stale = false;
     loadCharacter(slug)
       .then(() => {
-        if (!character.value.creationComplete) {
+        if (!stale && !character.value.creationComplete) {
           startGuide();
         }
       })
-      .catch(err => { loadError.value = err instanceof Error ? err.message : String(err); })
-      .finally(() => { loading.value = false; });
-    return () => { flushSave(); };
+      .catch(err => { if (!stale) loadError.value = err instanceof Error ? err.message : String(err); })
+      .finally(() => { if (!stale) loading.value = false; });
+    return () => { stale = true; flushSave(); };
   }, [slug, isViewing]);
 
   useEffect(() => {

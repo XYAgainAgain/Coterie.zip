@@ -12,7 +12,7 @@ import { viewingOtherSheet } from '../state/ui';
 import { forceToast } from '../state/toasts';
 import {
   orderTags, tagDisplay, canEquip, isEquippableType,
-  TEMPLATE_TAGS, RANGE_TAG, CUSTOM_TAG, RANGE_BANDS, rangeParam, STASH_ID, HAVEN_ID,
+  TEMPLATE_TAGS, RANGE_TAG, CUSTOM_TAG, RANGE_BANDS, rangeParam, STASH_ID, HAVEN_ID, isWholeAtLeast,
 } from '../data/itemTags';
 import { isContainerItem, CONTAINER_TAG, isDescendant, collectSubtree } from '../data/itemTree';
 import { ITEM_TYPES, type Item, type TagRef, type ItemType, type ItemTag } from '../data/types';
@@ -253,7 +253,7 @@ function TagPicker({ item, catalog, store }: { item: Item; catalog: Map<string, 
 
   if (step.value === 'num') {
     const numeric = TEMPLATE_TAGS[base.value]?.param === 'number';
-    const commit = () => { if (val.value.trim() && (!numeric || Number(val.value) >= 0)) { commitTag(store, item, { base: base.value, param: val.value.trim() }); resetAll(); } };
+    const commit = () => { if (val.value.trim() && (!numeric || isWholeAtLeast(val.value, 0))) { commitTag(store, item, { base: base.value, param: val.value.trim() }); resetAll(); } };
     return (
       <div class="vamp-poss-picker vamp-poss-picker--param">
         <span class="vamp-poss-picker__prefix">{base.value.startsWith('N-') ? '' : base.value}</span>
@@ -813,8 +813,8 @@ function QuickAdd() {
 
   const t = type.value;
   const valid = !!name.value.trim() && !!t
-    && (t !== 'Weapon' || (harm.value !== '' && Number(harm.value) >= 0))
-    && (t !== 'Wearable' || armor.value !== true || (armorN.value !== '' && Number(armorN.value) >= 1));
+    && (t !== 'Weapon' || isWholeAtLeast(harm.value, 0))
+    && (t !== 'Wearable' || armor.value !== true || isWholeAtLeast(armorN.value, 1));
 
   function commit() {
     if (!valid) return;

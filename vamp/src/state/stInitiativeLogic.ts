@@ -18,12 +18,14 @@ export interface TurnEntry {
   slot: number;
 }
 
-/* `turn` indexes the highlighted row in the MERGED ladder; `round` counts full passes (from 1). */
+/* `current` (a LadderRow.key) lets the highlight follow its combatant through reorders; `turn`,
+   the merged-ladder index, is the fallback for older docs or a removed row. `round` starts at 1. */
 export interface InitiativeState {
   opponents: OpponentEntry[];
   turns: TurnEntry[];
   turn: number;
   round: number;
+  current?: string;
 }
 
 /* A PC's ladder input: identity from the roster, Initiative from the member entry (null = unset).
@@ -211,20 +213,49 @@ export function setTurnPosition(state: InitiativeState, pcs: PcLadderInput[], tu
   return { ...state, turns };
 }
 
+/* Highlighted ladder index: the `current` key's row when it still exists, else `turn` clamped
+   into range. `keys` are the merged ladder's row keys, in order. */
+export function resolveTurn(state: InitiativeState, count: number, keys?: string[]): number {
+  if (keys && state.current) {
+    const i = keys.indexOf(state.current);
+    if (i >= 0) return i;
+  }
+  return count > 0 ? Math.max(0, Math.min(state.turn, count - 1)) : 0;
+}
+
+function withCurrent(state: InitiativeState, key: string | undefined): InitiativeState {
+  const { current: _drop, ...rest } = state;
+  return key ? { ...rest, current: key } : rest;
+}
+
 /* Advance the turn over the merged ladder; wrapping past the last row starts a new round. */
-export function nextTurn(state: InitiativeState, count: number): InitiativeState {
+export function nextTurn(state: InitiativeState, count: number, keys?: string[]): InitiativeState {
   if (count <= 0) return state;
-  const nt = state.turn + 1;
-  if (nt >= count) return { ...state, turn: 0, round: state.round + 1 };
-  return { ...state, turn: nt };
+  const nt = resolveTurn(state, count, keys) + 1;
+  if (nt >= count) return withCurrent({ ...state, turn: 0, round: state.round + 1 }, keys?.[0]);
+  return withCurrent({ ...state, turn: nt }, keys?.[nt]);
 }
 
 /* Step back a turn; wrapping before the first row rewinds the round (floored at 1). */
-export function prevTurn(state: InitiativeState, count: number): InitiativeState {
+export function prevTurn(state: InitiativeState, count: number, keys?: string[]): InitiativeState {
   if (count <= 0) return state;
-  const pt = state.turn - 1;
-  if (pt < 0) return { ...state, turn: count - 1, round: Math.max(1, state.round - 1) };
-  return { ...state, turn: pt };
+  const pt = resolveTurn(state, count, keys) - 1;
+  if (pt < 0) return withCurrent({ ...state, turn: count - 1, round: Math.max(1, state.round - 1) }, keys?.[count - 1]);
+  return withCurrent({ ...state, turn: pt }, keys?.[pt]);
+}
+
+/* Re-anchor the highlight after a mutation (remove, add, TPR change, drag): the previously
+   highlighted combatant stays highlighted; if it was removed, the row now at its old index is. */
+export function keepCurrent(prev: InitiativeState, next: InitiativeState, pcs: PcLadderInput[]): InitiativeState {
+  const before = mergeLadder(pcs, prev);
+  if (!before.length) return next;
+  const idx = resolveTurn(prev, before.length, before.map(r => r.key));
+  const key = before[idx].key;
+  const after = mergeLadder(pcs, next);
+  if (!after.length) return withCurrent({ ...next, turn: 0 }, undefined);
+  let at = after.findIndex(r => r.key === key);
+  if (at < 0) at = Math.min(idx, after.length - 1);
+  return withCurrent({ ...next, turn: at }, after[at].key);
 }
 
 /* Guarantee every opponent owns at least one turn entry, so a corrupted or partial doc can't
@@ -243,6 +274,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
   const r = raw;
   const turn = Math.max(0, toInt(r.turn, 0));
   const round = Math.max(1, toInt(r.round, 1));
+  const current = typeof r.current === 'string' && r.current ? r.current : undefined;
 
   /* Current shape: {opponents, turns} passes through, dropping id-less/orphaned rows. */
   if (Array.isArray(r.opponents)) {
@@ -264,7 +296,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
         slot: Math.max(0, toInt(t.slot, 0)),
       }))
       .filter(t => t.id !== '' && validIds.has(t.opponentId));
-    return { opponents, turns: ensureTurns(opponents, turns), turn, round };
+    return withCurrent({ opponents, turns: ensureTurns(opponents, turns), turn, round }, current);
   }
 
   /* Migrate the pre-turn-entry model {npcs:[{id,name,tpr,slot}]}: each NPC becomes an opponent

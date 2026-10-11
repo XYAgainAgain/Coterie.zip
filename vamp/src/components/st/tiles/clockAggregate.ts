@@ -4,6 +4,7 @@
 import type { Clock } from '../../../state/character';
 
 export interface ClocksRosterEntry {
+  characterId: string;
   name: string;
   consented: boolean;
   clocks: Clock[];
@@ -14,6 +15,7 @@ export interface ClocksSource {
 }
 
 export interface MemberClocks {
+  characterId: string;
   name: string;
   clocks: Clock[];
 }
@@ -26,7 +28,7 @@ export interface CanvasClocks {
 export function clocksForCanvas(src: ClocksSource): CanvasClocks {
   const members = src.roster
     .filter(e => e.consented && e.clocks.length > 0)
-    .map(e => ({ name: e.name, clocks: e.clocks }));
+    .map(e => ({ characterId: e.characterId, name: e.name, clocks: e.clocks }));
   const totalPersonal = members.reduce((n, m) => n + m.clocks.length, 0);
   return { members, totalPersonal };
 }

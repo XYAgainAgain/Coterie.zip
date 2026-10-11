@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { debounce } from '../utils/debounce';
+import { showToast } from './toasts';
 import {
   blankStState, coerceStState, shouldCommitStWrite, ST_GRID_VERSION,
   type StState, type StTile, type StNote, type StRollMode,
@@ -25,6 +26,10 @@ export const stDashboardActive = signal(false);
    day-one tiles) from a deliberately emptied canvas (respect it). */
 export const stDocExisted = signal(false);
 
+/* A transient read failure (offline, unavailable) must not seed or save: merge writes replace
+   layout, notes, clocks, and initiative wholesale. A denied read stays a usable blank. */
+let readFailed = false;
+
 function stDoc(code: string) {
   return doc(db, 'stState', code);
 }
@@ -33,7 +38,7 @@ function stDoc(code: string) {
    A permission error (rules pending, or ST status lost) must not crash or toast. */
 async function writeStState(code: string): Promise<void> {
   if (!auth.currentUser?.uid) return;
-  if (!shouldCommitStWrite(code, activeStCode.value)) return;
+  if (!shouldCommitStWrite(code, activeStCode.value) || readFailed) return;
   const { layout, notes, initiative, clocks, theme, stRollMode } = stState.value;
   /* JSON round-trip strips any undefined theme keys (e.g. a cleared accent2) so setDoc,
      which rejects undefined values, never throws on a partially-edited theme. */
@@ -54,19 +59,23 @@ const scheduleWrite = debounce((code: string) => { void writeStState(code); }, 3
 export async function loadStState(rawCode: string): Promise<StState> {
   const code = rawCode.trim().toUpperCase();
   activeStCode.value = code;
+  readFailed = false;
   let loaded = blankStState();
   let existed = false;
+  let failed = false;
   try {
     const snap = await getDoc(stDoc(code));
     existed = snap.exists();
     if (existed) loaded = coerceStState(snap.data());
   } catch (err) {
-    /* Blank dashboard is the graceful fallback; logged for debuggability. */
     console.warn('[stState] read failed:', err);
+    failed = (err as { code?: string })?.code !== 'permission-denied';
   }
   if (activeStCode.value === code) {
     stState.value = loaded;
     stDocExisted.value = existed;
+    readFailed = failed;
+    if (failed) showToast("Couldn't load your Storyteller dashboard. Changes won't save until you reload.", 'error');
   }
   return loaded;
 }
@@ -86,7 +95,7 @@ function commit(next: StState): void {
 /* Seed the day-one canvas plus its paired ST Note on a first-ever visit (empty layout). */
 export function seedStDefaults(): void {
   const cur = stState.value;
-  if (cur.layout.length > 0) return;
+  if (cur.layout.length > 0 || readFailed) return;
   const noteId = cur.notes[0]?.id ?? crypto.randomUUID();
   const notes: StNote[] = cur.notes.length ? cur.notes : [{ id: noteId, text: '' }];
   commit({ ...cur, notes, layout: defaultLayout(noteId) });
@@ -171,6 +180,7 @@ export function resetStState(): void {
   activeStCode.value = null;
   stState.value = blankStState();
   stDocExisted.value = false;
+  readFailed = false;
 }
 
 /* Tab close inside the 3s debounce window would drop the last ST edit; unmount cleanup

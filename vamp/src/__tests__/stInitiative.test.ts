@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   blankInitiative, addOpponent, renameOpponent, setOpponentTpr, removeOpponent,
   setTurnPosition, mergeLadder, nextTurn, prevTurn, coerceInitiative, opponentColor,
+  resolveTurn, keepCurrent,
   type InitiativeState, type OpponentEntry, type TurnEntry, type PcLadderInput,
 } from '../state/stInitiativeLogic';
 
@@ -237,5 +238,58 @@ describe('coerceInitiative', () => {
     expect(out.opponents.map(o => o.name)).toEqual(['Moe', 'Lor']);
     expect(out.turns).toHaveLength(2);
     expect(out.round).toBe(2);
+  });
+});
+
+describe('highlight follows the combatant', () => {
+  const pcs = [pc('a', 10), pc('b', 5)];
+  // ladder: x1(slot0), a, y1(slot1), b
+  const base = () => state([opp('x'), opp('y')], [trn('x1', 'x', 0), trn('y1', 'y', 1)]);
+  const ladderKeys = (s: InitiativeState) => keys(mergeLadder(pcs, s));
+
+  it('removing an opponent above the current turn keeps the same combatant highlighted', () => {
+    const prev = { ...base(), turn: 2, current: 'npc:y1' };
+    const next = keepCurrent(prev, removeOpponent(prev, 'x'), pcs);
+    const k = ladderKeys(next);
+    expect(k[resolveTurn(next, k.length, k)]).toBe('npc:y1');
+    expect(next.turn).toBe(1);
+  });
+
+  it('removing the current opponent lands on the row that takes its place', () => {
+    const prev = { ...base(), turn: 2, current: 'npc:y1' };
+    const next = keepCurrent(prev, removeOpponent(prev, 'y'), pcs);
+    expect(next.current).toBe('pc:b');
+  });
+
+  it('dragging a turn entry past the current row does not move the highlight', () => {
+    const prev = { ...base(), turn: 1, current: 'pc:a' };
+    const next = keepCurrent(prev, setTurnPosition(prev, pcs, 'x1', 3), pcs);
+    expect(next.current).toBe('pc:a');
+    expect(next.turn).toBe(ladderKeys(next).indexOf('pc:a'));
+  });
+
+  it('a PC re-sort moves the index but not the highlighted combatant', () => {
+    const s = { ...base(), turn: 1, current: 'pc:a' };
+    const resorted = [pc('a', 1), pc('b', 5)];
+    const k = keys(mergeLadder(resorted, s));
+    expect(k[resolveTurn(s, k.length, k)]).toBe('pc:a');
+  });
+
+  it('Prev after the ladder shrinks steps down immediately from the clamped position', () => {
+    const shrunk = { ...state([], []), turn: 9 };
+    expect(prevTurn(shrunk, 3).turn).toBe(1);
+    expect(nextTurn(shrunk, 3)).toMatchObject({ turn: 0, round: 2 });
+  });
+
+  it('Next and Prev step from the current key and record the new one', () => {
+    const s = { ...base(), turn: 0, current: 'pc:a' };
+    const k = ladderKeys(s);
+    expect(nextTurn(s, k.length, k).current).toBe('npc:y1');
+    expect(prevTurn(s, k.length, k).current).toBe('npc:x1');
+  });
+
+  it('coerceInitiative keeps a string current and drops anything else', () => {
+    expect(coerceInitiative({ opponents: [], turns: [], current: 'pc:a' }).current).toBe('pc:a');
+    expect('current' in coerceInitiative({ opponents: [], turns: [], current: 4 })).toBe(false);
   });
 });
