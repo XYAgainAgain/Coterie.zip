@@ -258,7 +258,7 @@ function TagPicker({ item, catalog, store }: { item: Item; catalog: Map<string, 
       <div class="vamp-poss-picker vamp-poss-picker--param">
         <span class="vamp-poss-picker__prefix">{base.value.startsWith('N-') ? '' : base.value}</span>
         <input
-          class="vamp-poss-picker__num" type={numeric ? 'number' : 'text'} min={numeric ? '0' : undefined}
+          class="vamp-poss-picker__num" {...(numeric ? { type: 'number', min: '0' } as const : { type: 'text' } as const)}
           value={val.value} ref={(el) => el?.focus()}
           onInput={(e) => { val.value = (e.target as HTMLInputElement).value; }}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}

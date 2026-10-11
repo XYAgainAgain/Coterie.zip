@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useRef } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
-import type { ComponentChildren, JSX } from 'preact';
+import type { ComponentChildren, CSSProperties } from 'preact';
 import { renderGameMarkdown, renderUserMarkdown } from '../data/transforms';
 
 const TINT_VARS = ['--tip-bg', '--tip-fg', '--tip-border'] as const;
@@ -71,7 +71,7 @@ export function Tooltip({ content, children, anchorClass, userContent }: {
           class={`vamp-tip ${coords.value.below ? 'vamp-tip--below' : ''}`}
           role="tooltip"
           id={idRef.current}
-          style={{ left: `${coords.value.left}px`, top: `${coords.value.top}px`, ...tint.value } as JSX.CSSProperties}
+          style={{ left: `${coords.value.left}px`, top: `${coords.value.top}px`, ...tint.value } as CSSProperties}
           dangerouslySetInnerHTML={{ __html: userContent ? renderUserMarkdown(content) : renderGameMarkdown(content) }}
         />,
         document.body,

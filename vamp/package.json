@@ -19,7 +19,7 @@
     "cannon-es": "^0.20.0",
     "firebase": "^12.13.0",
     "marked": "^18.0.4",
-    "preact": "^10.29.3",
+    "preact": "^11.0.1",
     "preact-router": "^4.1.2",
     "three": "^0.186.1"
   },

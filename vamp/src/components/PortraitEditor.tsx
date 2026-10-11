@@ -192,7 +192,7 @@ function PortraitCropFrame({ portrait, index, name }: { portrait: Portrait; inde
   const dragging = useRef(false);
   const last = useRef({ px: 0, py: 0 });
   const frameRef = useRef<HTMLDivElement>(null);
-  const commitTimer = useRef<ReturnType<typeof setTimeout>>();
+  const commitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   /* Re-sync if the stored crop changes from outside (e.g. a cross-device sync). */
   useEffect(() => {

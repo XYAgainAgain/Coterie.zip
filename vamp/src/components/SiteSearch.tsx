@@ -287,6 +287,8 @@ export function SiteSearch() {
         placeholder="Search Coterie.zip"
         aria-label="Search the Coterie.zip rules site"
         role="combobox"
+        /* Preact's ARIA typings only allow combobox on a search input that has `list`; undefined renders nothing */
+        list={undefined}
         aria-expanded={showPanel}
         aria-autocomplete="list"
         value={query}

@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useLayoutEffect } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { route } from 'preact-router';
 import { CharacterSheet } from './CharacterSheet';
@@ -15,7 +15,9 @@ export function CharacterViewer({ coterieCode, charSlug, charId }: {
   charSlug?: string;
   charId?: string;
 }) {
-  useEffect(() => {
+  /* Layout effect so the cleanup clears viewingOtherSheet before paint; a plain useEffect
+     cleanup runs after paint and flashes viewer UI on your own sheet. */
+  useLayoutEffect(() => {
     const isCoteriePath = coterieCode && charSlug;
     const isDirectPath = charId;
     if (!isCoteriePath && !isDirectPath) return;

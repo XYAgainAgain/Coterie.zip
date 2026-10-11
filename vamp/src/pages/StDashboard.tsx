@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { effect, useSignal } from '@preact/signals';
 import { route } from 'preact-router';
 import { auth } from '../firebase';
@@ -89,22 +89,22 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     }
   }), []);
 
-  /* Must stay declared BEFORE the theme effect: cleanups run LIFO, so this flips false last
-     and customThemeLifecycle re-applies the player theme as the final unmount DOM write. */
-  useEffect(() => {
-    stDashboardActive.value = true;
-    return () => { stDashboardActive.value = false; };
-  }, []);
-
   /* Reskin only the /st route from the per-Coterie theme, reusing the player-sheet engine's
      DOM apply/clear. The lifecycle effect defers to us while mounted; cleanup restores the
      device theme so players' own pages are untouched. */
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dispose = effect(() => {
       const ct = stState.value.theme;
       if (ct) applyCustomTheme(ct); else clearCustomTheme(theme.value);
     });
     return () => { dispose(); clearCustomTheme(theme.value); };
+  }, []);
+
+  /* Declared AFTER the theme effect: cleanups run in declaration order, so this flips false last and
+     customThemeLifecycle re-applies the player theme. Layout effects land it before the next paint. */
+  useLayoutEffect(() => {
+    stDashboardActive.value = true;
+    return () => { stDashboardActive.value = false; };
   }, []);
 
   /* T cycles the theme on /st (−/+/F already bind globally via TextRocker). Delegates to the
