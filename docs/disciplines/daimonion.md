@@ -42,10 +42,6 @@ Your mind absorbs languages with unnatural speed. **When you spend at least one 
 
 **On a 6-,** you misread it entirely but believe you understood. The Storyteller provides a plausible but incorrect interpretation. You won't discover the error until you act on the information and it goes sideways.
 
-### *Rancorous Redress (Passive)*
-
-Pain sharpens your connection to the Outer Dark. **Once per scene, when you suffer Harm that you inflicted on yourself** (whether deliberately or as the cost of a Power or Sacrament), take a Forward bonus equal to your Blood Potency (minimum 1) on your next Discipline roll. Every agony has its purpose.
-
 ### *Duress*
 
 **When you pull the oppressive weight of the Outer Dark into the air around you to smother every supernatural spark,** make a number of Hunger Checks equal to the number of other Discipline users within Close Range, then roll +Shadow. While ***Duress*** is active, all Discipline rolls within Close Range (including yours) have Disadvantage.
@@ -62,10 +58,6 @@ If you have access to level 4 of Daimonion or higher, the cost drops to 1 Hunger
 
 **On a 6-,** the field collapses inward. You have Disadvantage on all Discipline rolls for the rest of the scene. Nobody else is affected. You can hear something laughing from far away, but it sounds like it's right behind you. Or is it the other way around?
 
-### *Surge of Tenacity (Passive)*
-
-**When you activate a Blood Surge,** the infernal Vitae coursing through you bleeds outward. Every ally within Close Range gains Advantage on their next +Blood or +Shadow roll this scene. You can't choose who benefits and you can't suppress it; the boost just happens. They might feel it as a sudden surge of confidence, a sharpening of the senses, or an unexpected warmth somewhere that isn't entirely unpleasant.
-
 ### *Gnaw*
 
 **When you let the dormant critters that writhe beneath your skin come out to play,** take 1 Superficial Harm (Ignore-Armor) as a gnawing swarm tears its way free from your flesh, then make a Hunger Check and roll +Blood. The swarm is a churning mass of carnivorous arthropods (or worse; the Outer Dark isn't picky about aesthetics) that relentlessly pursues the target you designate at the moment of release. You cannot redirect it once launched. The swarm is mindless, has no care for self-preservation, and disperses into blood and smoke after 3 turns or when the target dies, whichever comes first.
@@ -80,17 +72,25 @@ If you have access to level 4 of Daimonion or higher, the cost drops to 1 Hunger
 
 **On a 6-,** the swarm erupts but you can't aim it at all. The Storyteller chooses a random target within Close Range (ally, bystander, your actual enemy, someone's emotional support animal). It deals its Harm to the wrong target for the duration. If nobody else is in range, the swarm turns on you and deals 2 Superficial Harm (Ignore-Armor) before dispersing with a disappointed skittering sound.
 
+### *Rancorous Redress (Passive)*
+
+Pain sharpens your connection to the Outer Dark. **Once per scene, when you suffer Harm that you inflicted on yourself** (whether deliberately or as the cost of a Power or Sacrament), take a Forward bonus equal to your Blood Potency (minimum 1) on your next Discipline roll. Every agony has its purpose.
+
+### *Surge of Tenacity (Passive)*
+
+**When you activate a Blood Surge,** the infernal Vitae coursing through you bleeds outward. Every ally within Close Range gains Advantage on their next +Blood or +Shadow roll this scene. You can't choose who benefits and you can't suppress it; the boost just happens. They might feel it as a sudden surge of confidence, a sharpening of the senses, or an unexpected warmth somewhere that isn't entirely unpleasant.
+
 ---
 
 ## Level 2
 
-### *Kiss of the Molochim (Passive)*
+### *Carrion Banquet (Passive)*
 
-**When you successfully *Feed* on someone who could potentially threaten you or your allies,** you may choose to forfeit all benefits of the **Feeding** (no Hunger slaked, no Blood Resonance absorbed, no other effects) to leave a mark of infernal submission in their blood.
+**When you slay a living creature of at least human size,** you can make a Hunger Check to violently detonate the fresh corpse. The body ruptures outward, painting everything and everyone within Close Range in a fine mist of blood, viscera, and the faint scent of sulfur (for seasoning).
 
-For a number of nights equal to your current Humanity (ending at dawn on the final night), the target has Disadvantage on all rolls involving aggression toward you or any member of your Coterie: attacking, threatening, scheming against, giving damning testimony, sabotaging your plans, any of it. They can still defend themselves if cornered (in a dark alley or in court), but their instincts scream at them not to start anything.
+You and any other vampires caught in the splash zone may immediately attempt to **Feed** reactively. **On a 7+,** instantly slake 1 Hunger from the airborne gore and describe how sick it looks (gaining no other benefits). **On a 6-,** you get a mouthful of something yucky that doesn't sit right; slake no Hunger, and the Storyteller decides how that mouthful manifests. It won't be pretty.
 
-If you or a known ally provokes or attacks the target at any point during this period, the effect ends immediately and permanently. They become immune to this Power for the remainder of the story. You had your window.
+If any mortals witness this, it is an automatic, non-negotiable, spectacular Masquerade breach. The Masquerade Clock advances by 2 segments. There is nothing subtle about a person exploding and everyone nearby trying to catch a piece on their tongue.
 
 ### *Incite Sin (Passive)*
 
@@ -100,11 +100,13 @@ You can also trigger this deliberately through external contact. **When your blo
 
 **If the victim acts against their own moral code or Convictions while under the effects of this Power**, both you and the victim gain an Ongoing bonus equal to whichever Blood Potency is higher (yours or theirs, minimum 1) on all rolls until the scene ends. You'll know when it happens. Something in the blood sings.
 
-### *Vampiric Vehemence (Passive)*
+### *Kiss of the Molochim (Passive)*
 
-**When you channel infernal energy into a melee weapon you're holding,** make a Hunger Check. The weapon crackles with infernal energy. On your next swing, you can project the strike as a ranged attack at a target within Far Range using whatever Move you'd normally use (most likely **Dirty Your Claws**). The weapon deals its normal Harm plus extra Harm equal to whatever you rolled on the d6 for this Power's Hunger Check. One charge, one shot. After the projectile fires, the weapon returns to normal.
+**When you successfully *Feed* on someone who could potentially threaten you or your allies,** you may choose to forfeit all benefits of the **Feeding** (no Hunger slaked, no Blood Resonance absorbed, no other effects) to leave a mark of infernal submission in their blood.
 
-*If you also have **Knight of Teeth**:* weapons you create with it can be charged with this Power.
+For a number of nights equal to your current Humanity (ending at dawn on the final night), the target has Disadvantage on all rolls involving aggression toward you or any member of your Coterie: attacking, threatening, scheming against, giving damning testimony, sabotaging your plans, any of it. They can still defend themselves if cornered (in a dark alley or in court), but their instincts scream at them not to start anything.
+
+If you or a known ally provokes or attacks the target at any point during this period, the effect ends immediately and permanently. They become immune to this Power for the remainder of the story. You had your window.
 
 ### *Knight of Teeth*
 
@@ -140,17 +142,25 @@ Weapons created by this Power are grotesque, obviously supernatural, and unmista
 
 The seal lasts until the next dawn or until the target physically reclaims the talisman from you. How they get it is their problem and your opportunity.
 
-### *Carrion Banquet (Passive)*
+### *Vampiric Vehemence (Passive)*
 
-**When you slay a living creature of at least human size,** you can make a Hunger Check to violently detonate the fresh corpse. The body ruptures outward, painting everything and everyone within Close Range in a fine mist of blood, viscera, and the faint scent of sulfur (for seasoning).
+**When you channel infernal energy into a melee weapon you're holding,** make a Hunger Check. The weapon crackles with infernal energy. On your next swing, you can project the strike as a ranged attack at a target within Far Range using whatever Move you'd normally use (most likely **Dirty Your Claws**). The weapon deals its normal Harm plus extra Harm equal to whatever you rolled on the d6 for this Power's Hunger Check. One charge, one shot. After the projectile fires, the weapon returns to normal.
 
-You and any other vampires caught in the splash zone may immediately attempt to **Feed** reactively. **On a 7+,** instantly slake 1 Hunger from the airborne gore and describe how sick it looks (gaining no other benefits). **On a 6-,** you get a mouthful of something yucky that doesn't sit right; slake no Hunger, and the Storyteller decides how that mouthful manifests. It won't be pretty.
-
-If any mortals witness this, it is an automatic, non-negotiable, spectacular Masquerade breach. The Masquerade Clock advances by 2 segments. There is nothing subtle about a person exploding and everyone nearby trying to catch a piece on their tongue.
+*If you also have **Knight of Teeth**:* weapons you create with it can be charged with this Power.
 
 ---
 
 ## Level 3
+
+### *Balefire Ignition*
+
+**When you expose your Vitae to open air and speak the words that set it ablaze,** gain +1 Hunger automatically. If you have already taken Harm this scene, the infernal blood ignites eagerly on its own and no Hunger is gained. Either way, two sickly green-black whips of Balefire now extend from your wrists.
+
+**While the Balefire burns**, your unarmed **Dirty Your Claws** rolls can target anyone within Close Range. The attack deals Aggravated Harm equal to 3 + your Blood stat. Anyone damaged by the Balefire (other than you) ignites; they take 1 Aggravated Harm at the start of each of their turns until the scene ends or the fire is extinguished by supernatural means.
+
+When a target's total Aggravated Harm meets or exceeds half their maximum HP, they must immediately **Stay Chill** or Frenzy, fleeing from your hellish presence at top speed on a failure. If you slay someone with Balefire, you instantly slake 1 Hunger as it vaporizes their blood and passes it along to you.
+
+The Balefire lasts for the rest of the scene or until you choose to extinguish it. **On a 6- when you *Dirty Your Claws***, the Storyteller may rule that the green flames gutter and die as one of the complications.
 
 ### *Coiling Spite*
 
@@ -181,6 +191,27 @@ If any mortals witness this, it is an automatic, non-negotiable, spectacular Mas
 
 **On a 6-,** the curse lands on you instead. Your own marked Harm cannot be healed for a number of nights equal to your Blood Potency, and you hear demonic voices mocking you during quiet moments.
 
+### *Nightmare Theatre*
+
+*(Requires: Oblivion access)*
+
+**When you reach into a target's mind and dredge their worst fears from its darkest corners,** make a Hunger Check and roll +Shadow. While this Power is active, you cannot use any other Discipline Powers; your concentration is entirely consumed by the psychic channel. Everything else functions normally.
+
+Against unprepared mortals, a result of 6- is treated as a 7–9 instead. Nightmares almost always find purchase in the feeble mortal mind.
+
+**On a 12+,** the target's psyche cracks open like a dropped egg. They take Aggravated Harm equal to 3 + your missing Humanity from the psychic assault and are left shaking, incoherent, and traumatized. The 10+ results also apply.
+
+**On a 10+,** the nightmares take root. The target suffers an Ongoing penalty equal to your Blood Potency (minimum 1) on all rolls and takes 1 Aggravated Harm at the start of each of their turns while you maintain concentration.
+
+**On a 7–9,** the nightmares take hold as above, but the Storyteller chooses 1 complication:
+
+- The nightmares leak back into you; you take −1 Forward and catch glimpses of the target's deepest fears, which are not pleasant
+- Your concentration is fragile; any Harm you take while maintaining the channel breaks it immediately
+- The target screams, convulses, or otherwise makes it very obvious that something supernatural is happening to them; this may draw unwanted attention from elsewhere
+- The nightmares pull imagery from your own psyche; the target learns something about you that you would very much prefer they didn't know
+
+**On a 6-,** the channel reverses. You see your own worst nightmare, vivid and inescapable. Take 3 Aggravated Harm and −1 Forward. You and your Storyteller collaboratively describe what horrors you saw. The target knows exactly what you just tried to do and is now fully aware that it didn't work.
+
 ### *Parasitic Bore*
 
 *(Requires: **Gnaw**)*
@@ -203,40 +234,23 @@ Once burrowed, the parasite gorges itself on its host for up to 3 turns. When it
 
 Removing the parasite is the host's problem. They have two options: **Stay Chill** and rip it out at once, taking 3 Aggravated Harm plus Superficial Harm equal to your missing Humanity regardless of the result, or spend a full scene carefully extracting it, taking 5 Superficial Harm. Once it's out, the parasite only has 1 HP. Better grab it quick!
 
-### *Balefire Ignition*
-
-**When you expose your Vitae to open air and speak the words that set it ablaze,** gain +1 Hunger automatically. If you have already taken Harm this scene, the infernal blood ignites eagerly on its own and no Hunger is gained. Either way, two sickly green-black whips of Balefire now extend from your wrists.
-
-**While the Balefire burns**, your unarmed **Dirty Your Claws** rolls can target anyone within Close Range. The attack deals Aggravated Harm equal to 3 + your Blood stat. Anyone damaged by the Balefire (other than you) ignites; they take 1 Aggravated Harm at the start of each of their turns until the scene ends or the fire is extinguished by supernatural means.
-
-When a target's total Aggravated Harm meets or exceeds half their maximum HP, they must immediately **Stay Chill** or Frenzy, fleeing from your hellish presence at top speed on a failure. If you slay someone with Balefire, you instantly slake 1 Hunger as it vaporizes their blood and passes it along to you.
-
-The Balefire lasts for the rest of the scene or until you choose to extinguish it. **On a 6- when you *Dirty Your Claws***, the Storyteller may rule that the green flames gutter and die as one of the complications.
-
-### *Nightmare Theatre*
-
-*(Requires: Oblivion access)*
-
-**When you reach into a target's mind and dredge their worst fears from its darkest corners,** make a Hunger Check and roll +Shadow. While this Power is active, you cannot use any other Discipline Powers; your concentration is entirely consumed by the psychic channel. Everything else functions normally.
-
-Against unprepared mortals, a result of 6- is treated as a 7–9 instead. Nightmares almost always find purchase in the feeble mortal mind.
-
-**On a 12+,** the target's psyche cracks open like a dropped egg. They take Aggravated Harm equal to 3 + your missing Humanity from the psychic assault and are left shaking, incoherent, and traumatized. The 10+ results also apply.
-
-**On a 10+,** the nightmares take root. The target suffers an Ongoing penalty equal to your Blood Potency (minimum 1) on all rolls and takes 1 Aggravated Harm at the start of each of their turns while you maintain concentration.
-
-**On a 7–9,** the nightmares take hold as above, but the Storyteller chooses 1 complication:
-
-- The nightmares leak back into you; you take −1 Forward and catch glimpses of the target's deepest fears, which are not pleasant
-- Your concentration is fragile; any Harm you take while maintaining the channel breaks it immediately
-- The target screams, convulses, or otherwise makes it very obvious that something supernatural is happening to them; this may draw unwanted attention from elsewhere
-- The nightmares pull imagery from your own psyche; the target learns something about you that you would very much prefer they didn't know
-
-**On a 6-,** the channel reverses. You see your own worst nightmare, vivid and inescapable. Take 3 Aggravated Harm and −1 Forward. You and your Storyteller collaboratively describe what horrors you saw. The target knows exactly what you just tried to do and is now fully aware that it didn't work.
-
 ---
 
 ## Level 4
+
+### *Crown of the Lost Clan (Passive)*
+
+*(Requires: Oblivion access and your **Dark Sacrament** dedicated to the Outer Dark that night)*
+
+A faintly luminous ring of pale green light, visible only to those with supernatural sight, hovers and flickers above your brow. It marks you as worthy of recognition by the entities beyond creation, and they extend a measure of deference whether they want to or not.
+
+**While your *Dark Sacrament* is dedicated to the Outer Dark,** you gain the following benefits:
+
+- You can clearly perceive Wraiths, Shades, Ghosts, and other incorporeal entities that are not actively concealing their presence, regardless of whether ***Abyssal Sight*** or similar Powers are active.
+- You sense when Blood Sorcery, Oblivion, or Daimonion Powers are activated within Distant Range and can identify the general direction and relative threat level of the source compared to yourself.
+- You gain an Ongoing bonus equal to your Blood Potency (minimum 1) on all social rolls involving entities not native to the mortal realm. This applies to Ghosts, Wraiths, Shades, summoned entities, demonic manifestations, and anything else that doesn't belong here.
+
+If you change your ***Dark Sacrament*** dedication to the Beast or your Coterie, ***Crown of the Lost Clan*** goes dormant until you return to the Outer Dark dedication.
 
 ### *Hell Warden*
 
@@ -255,20 +269,6 @@ Supernatural creatures and anyone who was somehow ready for this can attempt to 
 - The seal has a tell; one detail is wrong enough that one suitably sharp individual notices the illusion without needing to **Catch the Scent**
 
 **On a 6-,** your seal works a little too well. You are subject to your own warding; you cannot find or open the exits either without making the same rolls as everyone else. The denizens who watch you from afar think this is hilarious.
-
-### *Crown of the Lost Clan (Passive)*
-
-*(Requires: Oblivion access and your **Dark Sacrament** dedicated to the Outer Dark that night)*
-
-A faintly luminous ring of pale green light, visible only to those with supernatural sight, hovers and flickers above your brow. It marks you as worthy of recognition by the entities beyond creation, and they extend a measure of deference whether they want to or not.
-
-**While your *Dark Sacrament* is dedicated to the Outer Dark,** you gain the following benefits:
-
-- You can clearly perceive Wraiths, Shades, Ghosts, and other incorporeal entities that are not actively concealing their presence, regardless of whether ***Abyssal Sight*** or similar Powers are active.
-- You sense when Blood Sorcery, Oblivion, or Daimonion Powers are activated within Distant Range and can identify the general direction and relative threat level of the source compared to yourself.
-- You gain an Ongoing bonus equal to your Blood Potency (minimum 1) on all social rolls involving entities not native to the mortal realm. This applies to Ghosts, Wraiths, Shades, summoned entities, demonic manifestations, and anything else that doesn't belong here.
-
-If you change your ***Dark Sacrament*** dedication to the Beast or your Coterie, ***Crown of the Lost Clan*** goes dormant until you return to the Outer Dark dedication.
 
 ### *Sanguine Bond*
 
@@ -305,18 +305,6 @@ The swap lasts until dawn.
 ---
 
 ## Level 5
-
-### *Mitosis*
-
-**When you spend a full, uninterrupted scene tearing yourself in half,** make a Hunger Check and roll +Blood. Your body violently convulses, splits, and produces a near-exact replica of yourself. You take Aggravated Harm equal to your missing Humanity (Ignore-Armor). The copy emerges with HP equal to half your maximum HP (rounded down), your stats, your memories, your knowledge, your Discipline Powers up to level 4, most (but not all) of your opinions, and something very close to your personality. It is, for all intents and purposes, another you. You control both versions of your character.
-
-The duplicate lasts until it is slain (same rules as usual) or until you heal all the Aggravated Harm this Power dealt to you, whichever comes first. When the copy expires, anything it learned floods back into you.
-
-The Storyteller may step in to temporarily pilot and/or speak as the copy when it would be funnier, more dramatic, or more practical to do so (particularly if you're arguing with yourself, which you will).
-
-**On a 7+,** the split works as described. Two of you now exist. The world is likely worse for it.
-
-**On a 6-,** the duplicate emerges believing it is the original and that you are the imposter. It will attempt to stake you, absorb you, and replace you (ideally without anyone noticing). If it succeeds, your original self is utterly subsumed, becoming a weakened Wight under the Storyteller's control. Your duplicate inherits your full capabilities, all your knowledge, and your conviction that it is real. It will be very persuasive about this. Sorry, *you'll* be very persuasive about... what, exactly? Is something different? Is it the hair?
 
 ### *Born Again*
 
@@ -359,6 +347,18 @@ The rift stays open until someone closes it. A practitioner of Blood Sorcery, Ob
 - Something squirms through the rift that definitely isn't a Hellion; the Storyteller determines what it is but doesn't have to tell you, but it looks at you with gratitude before it acts, leaves, or worse
 
 **On a 6-,** the rift opens but it just won't close. It is, for the moment, permanent. The Harm still happens, the Hellions still spawn, but the rift persists until someone finds a way to seal it that the Storyteller deems sufficient. You have created a lasting and extremely obvious supernatural disaster. The domain will never be the same. Neither will you, assuming you survive what (or who) comes next.
+
+### *Mitosis*
+
+**When you spend a full, uninterrupted scene tearing yourself in half,** make a Hunger Check and roll +Blood. Your body violently convulses, splits, and produces a near-exact replica of yourself. You take Aggravated Harm equal to your missing Humanity (Ignore-Armor). The copy emerges with HP equal to half your maximum HP (rounded down), your stats, your memories, your knowledge, your Discipline Powers up to level 4, most (but not all) of your opinions, and something very close to your personality. It is, for all intents and purposes, another you. You control both versions of your character.
+
+The duplicate lasts until it is slain (same rules as usual) or until you heal all the Aggravated Harm this Power dealt to you, whichever comes first. When the copy expires, anything it learned floods back into you.
+
+The Storyteller may step in to temporarily pilot and/or speak as the copy when it would be funnier, more dramatic, or more practical to do so (particularly if you're arguing with yourself, which you will).
+
+**On a 7+,** the split works as described. Two of you now exist. The world is likely worse for it.
+
+**On a 6-,** the duplicate emerges believing it is the original and that you are the imposter. It will attempt to stake you, absorb you, and replace you (ideally without anyone noticing). If it succeeds, your original self is utterly subsumed, becoming a weakened Wight under the Storyteller's control. Your duplicate inherits your full capabilities, all your knowledge, and your conviction that it is real. It will be very persuasive about this. Sorry, *you'll* be very persuasive about... what, exactly? Is something different? Is it the hair?
 
 ---
 

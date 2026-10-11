@@ -36,10 +36,6 @@ This works on any mortal corpse, fresh or ancient, human or animal. It does not 
 
 Once you've identified a Ghost's Fetter, you gain an Ongoing bonus equal to your Blood Potency (minimum 1) on all social, investigative, and Discipline rolls when dealing with that Ghost or Spirit, for as long as you know what and where the Fetter is.
 
-### *Shadow Cloak (Passive)*
-
-**When you *Slip Away* or *Influence* a mortal with intent to intimidate while shrouded in darkness,** you gain a Forward bonus equal to your Blood Potency (minimum 1). If ***Abyssal Sight*** is active at the time, ignore its Ongoing social penalty when you **Influence** someone with this Power. Ambient shadows cling to you, thickening around your silhouette when you need them and thinning when you don't. You're not invisible, just hard to pin down and quite difficult to look at directly.
-
 ### *Lambent Dark (Passive)*
 
 **When you raise a hand to guide yourself and your allies through darkness,** you begin to radiate a strange, pale Ghost-light from your palm. This has no Hunger cost, no roll, and can be activated or deactivated as a Free Action.
@@ -47,6 +43,10 @@ Once you've identified a Ghost's Fetter, you gain an Ongoing bonus equal to your
 Lambent Dark is a unique substance that is visible only to you and to others with Oblivion access; think of it like darkness so complete that it wraps back around to being light again. ***Sense the Unseen*** cannot detect it. Auspex cannot perceive it. Mortals, Ghouls, and creatures without Oblivion see nothing at all; you could illuminate an entire room and nobody without ***Abyssal Sight*** would notice.
 
 The light functions even in supernatural darkness, does not disrupt other Oblivion Powers, and is not bright enough to trigger Light Sensitivity in other Oblivion users. It casts no shadows and produces no heat. Useful for navigating pitch-black spaces, signaling fellow practitioners, and providing a reading light that won't compromise your position or disturb your slumbering roommates.
+
+### *Shadow Cloak (Passive)*
+
+**When you *Slip Away* or *Influence* a mortal with intent to intimidate while shrouded in darkness,** you gain a Forward bonus equal to your Blood Potency (minimum 1). If ***Abyssal Sight*** is active at the time, ignore its Ongoing social penalty when you **Influence** someone with this Power. Ambient shadows cling to you, thickening around your silhouette when you need them and thinning when you don't. You're not invisible, just hard to pin down and quite difficult to look at directly.
 
 ---
 
@@ -68,20 +68,6 @@ The light functions even in supernatural darkness, does not disrupt other Oblivi
 
 **On a 6-,** the shadows lurch out and seize the wrong target entirely (the Storyteller picks) or thrash across every surface in range, knocking things over and making a spectacular mess. If mortals are present, the Masquerade Clock advances.
 
-### *Maw of Ahriman*
-
-**When you open your mouth and invite the Abyss in,** gain +2 Hunger. Your mouth becomes an inky void of absolute darkness that swallows light, sound, and everything else unfortunate enough to get close. Your teeth and tongue disappear for a while, and there's nothing behind your lips except the howling Abyss.
-
-The void is visible to anyone looking at your face. For the rest of the scene, the following applies to you:
-
-- You can open and close your mouth as a Free Action; it's only dangerous when open, but when open, it is a very obvious Masquerade violation about 1 foot in diameter
-- You cannot speak or vocalize at all; Discipline Powers that require your voice cannot be used
-- You don't benefit from **Feeding**; blood that enters your mouth is instantly consumed by the Abyss
-- **When you *Dirty Your Claws* and bite an opponent**, you deal additional Aggravated Harm equal to twice your Blood Potency
-- Any inanimate objects that go near your open mouth are utterly annihilated; keys, phones, swords, corpses, evidence, helicopter missiles, stuffed animals, bullets, wallets, you name it — as long as it's under 1 foot in diameter, it's technically edible (more so than usual)
-
-Ending the effect requires you to give living flesh to the Abyss, which usually means an unlucky human losing a limb; you must find somebody (literally anybody) and successfully **Feed** on them to end this Power. Take 1 Superficial Harm as the Abyss reluctantly releases its hold on your jaw. Your mouth returns to normal immediately, though the taste of absolute nothingness lingers for hours. Try explaining *that* flavor to a Malkavian, it's a whole night of free entertainment.
-
 ### *Fatal Prediction*
 
 *(Requires: Auspex access)*
@@ -101,6 +87,20 @@ This Power only affects mortals (including Ghouls). Vampires are too dead and to
 - The timing draws scrutiny toward you or your Coterie
 
 **On a 6-,** the entropy rebounds. At some point tonight, the Storyteller gets to surprise you with 1–3 Aggravated Harm. You won't know when, you won't know how, and you absolutely deserve it, you monster.
+
+### *Maw of Ahriman*
+
+**When you open your mouth and invite the Abyss in,** gain +2 Hunger. Your mouth becomes an inky void of absolute darkness that swallows light, sound, and everything else unfortunate enough to get close. Your teeth and tongue disappear for a while, and there's nothing behind your lips except the howling Abyss.
+
+The void is visible to anyone looking at your face. For the rest of the scene, the following applies to you:
+
+- You can open and close your mouth as a Free Action; it's only dangerous when open, but when open, it is a very obvious Masquerade violation about 1 foot in diameter
+- You cannot speak or vocalize at all; Discipline Powers that require your voice cannot be used
+- You don't benefit from **Feeding**; blood that enters your mouth is instantly consumed by the Abyss
+- **When you *Dirty Your Claws* and bite an opponent**, you deal additional Aggravated Harm equal to twice your Blood Potency
+- Any inanimate objects that go near your open mouth are utterly annihilated; keys, phones, swords, corpses, evidence, helicopter missiles, stuffed animals, bullets, wallets, you name it — as long as it's under 1 foot in diameter, it's technically edible (more so than usual)
+
+Ending the effect requires you to give living flesh to the Abyss, which usually means an unlucky human losing a limb; you must find somebody (literally anybody) and successfully **Feed** on them to end this Power. Take 1 Superficial Harm as the Abyss reluctantly releases its hold on your jaw. Your mouth returns to normal immediately, though the taste of absolute nothingness lingers for hours. Try explaining *that* flavor to a Malkavian, it's a whole night of free entertainment.
 
 ### *Shadow Perspective (Passive)*
 
@@ -345,6 +345,18 @@ Against vampires, instead of dealing Harm, you consume Humanity equal to your Bl
 For details on how to learn Ceremonies, see the Discipline [General Rules](general-rules.md).
 
 ### Level 1
+#### *Fungal Ring*
+
+***Requirements:*** *a fresh mushroom, a patch of moist earth (indoors or outdoors), your Vitae, 3 consecutive nights*
+
+You place the mushroom in the earth, drip your Vitae onto it, and wait as patiently as you can. Gain +1 Hunger only on the first night. Over the next 3 nights, additional mushroom caps sprout until they form a ring roughly an arm-span across.
+
+Plants and fungus within the ring require no water, no sunlight, and no tending. They grow at an accelerated rate, fast enough to provide fresh ingredients and reagents every other night or so. At your behest, you can dribble more Vitae onto it, gaining +1 Hunger each time, and ask it to produce specific common botanical and biological Ceremony components (mushrooms, herbs, flowers, mosses, resins, etc.) but not animal parts, metals, stones, crystals, or anything that was never alive. It won't grow you a consecrated stone or a cat's paw, but it will grow you hyacinth, rosemary, some dank weed, and any fungus you could want or need.
+
+The ring perpetually produces the last thing you asked it to make but requires Vitae to sustain, costing +1 Hunger once per month, poured directly onto the soil. Miss one and the ring withers and dies within days, taking everything in it. Multiple rings can be maintained simultaneously if you can afford the upkeep; there is no limit beyond your willingness to bleed for your garden.
+
+The ring looks exactly as strange as you want it to. Mushrooms growing in several perfect circles in someone's basement tends to attract questions from neighbors, mycologists, and anyone with even a passing familiarity with fairy folklore. It's unwise to spend much time in a ring.
+
 #### *Gift of False Life*
 
 ***Requirements:*** *a human or animal corpse (or multiple), a concoction of blood, phlegm, and bile, your Vitae, 1 scene*
@@ -356,34 +368,6 @@ Each casting animates a number of corpses up to twice your Blood Potency. Each c
 They do exactly what you said, literally, until the task is complete or they fall apart. You can point at a specific target and command them to attack it, but they won't defend themselves from anything and will probably get torn to pieces in the process.
 
 Animated corpses decay at a natural rate. They have HP equal to three times your Blood Potency, take Harm like you (both Superficial and Aggravated), but cannot heal. Sunlight doesn't bother them. They have no will, no personality, and no complaints. If you need labor that doesn't ask questions, this is cheaper than a Ghoul and significantly less ethically complicated... depending on your ethics, I guess.
-
-#### *Summon Spirit*
-
-***Requirements:*** *one of the target Spirit's Fetters (identified via **The Binding Fetter** or other means), a visual depiction of the Spirit (photograph, sketch, painting), the Spirit's true name, your Vitae, 1 uninterrupted scene*
-
-You pour your Vitae over the Fetter, study the depiction, and call the Spirit's name aloud. Gain +1 Hunger. The Spirit feels its Fetter's pull and begins the journey from wherever it lingers to your location. If the Veil is thin enough where you stand, the Spirit is pulled through. If the Veil is Impenetrable at the Ceremony site, the Spirit cannot cross and the Ceremony fails silently.
-
-The Spirit appears as a shadow on the nearest surfaces, a quavering silhouette of its living self, from which a harrowing voice might emerge. Spirits can speak the languages they knew in life. They can see and hear everything within Far Range. They cannot touch, move objects, or interact with the physical world.
-
-The Spirit is under no obligation to cooperate. It may be grateful for the contact, curious about the living world, or furious that you're handling its Fetter. Its disposition depends entirely on who it was and how you treat it. Threatening a Spirit's Fetter while it watches is a reliable way to get answers and an even more reliable way to earn a grudge that outlasts even your own existence. The Spirit departs at the end of the scene unless another Ceremony extends its stay.
-
-#### *The Knowing Stone*
-
-***Requirements:*** *a stone from a holy site (church wall, temple foundation, consecrated ground), your Vitae, the true name of the deceased, 1 scene*
-
-You pour your Vitae into a vessel and use it to write the deceased's true name on the consecrated stone. Gain +1 Hunger. If the individual still exists as a Ghost or Spirit anywhere in the world, you receive a vision of their current location, clear enough to identify the place, but not precise enough to navigate there blindly (unless you're a GeoGuessr pro).
-
-The vision persists for the rest of the scene and can be revisited by holding the stone and concentrating. If the individual has passed on entirely and no Spirit remains, the stone absorbs the Vitae and nothing happens. A clean negative result, no false readings. If you were hoping they'd still be around, at least you know now.
-
-#### *Subjugating Concatenation*
-
-***Requirements:*** *an arm's length of iron chain, a stone taken from a place of worship, your Vitae, 1 scene*
-
-You firmly grip the iron chain, place the stone in your mouth, and concentrate. Gain +1 Hunger. When you're ready, swallow the stone (yes, the whole thing; it dissolves like a pill, but it hurts a bit going down) and hurl the chain at a manifestation of Oblivion that you don't already control: a Shade, an animated corpse, a shadowy construct, or any entity sustained by an Oblivion Power.
-
-The chain wraps around the target on contact, even if the target is insubstantial. While bound, the manifestation obeys your verbal commands for the rest of the scene. You can maintain control over a number of subjugated manifestations simultaneously equal to your Blood Potency.
-
-This Ceremony has no effect on Spirits, Wraiths, Spectres, or any entity that is *actually dead* rather than *animated by darkness*. The distinction is critical; a Shade peeled from someone's shadow is an Oblivion construct, and animated corpses are effectively puppets powered by the Abyss. A Wraith is a dead person whose soul still has strong opinions and violent impulses. The chain binds the former, the latter requires a conversation, a threat, or a higher-level Ceremony. The chain can be recovered and reused until the next dawn, at which point it crumbles to flakes of rust.
 
 #### *Hadopelagian Familiar*
 
@@ -409,6 +393,14 @@ For the rest of the night, you gain an Ongoing bonus equal to your Blood Potency
 
 The stains never wash off, never fade, and never heal during slumber. They are part of you now, so thank Caine they look rad as hell. Other Oblivion Powers that target or interact with shadows can use your stained skin as a surface; ***Shadow Perspective*** can see through it, ***Shade Servant*** can be created from it, and so on. The pitch-stained areas are icy cold to the touch, and water beads and condensates on the surface like breath on a window. It's an unlifelong tell, and there is no known way to undo it. Welcome to the deep end!
 
+#### *The Knowing Stone*
+
+***Requirements:*** *a stone from a holy site (church wall, temple foundation, consecrated ground), your Vitae, the true name of the deceased, 1 scene*
+
+You pour your Vitae into a vessel and use it to write the deceased's true name on the consecrated stone. Gain +1 Hunger. If the individual still exists as a Ghost or Spirit anywhere in the world, you receive a vision of their current location, clear enough to identify the place, but not precise enough to navigate there blindly (unless you're a GeoGuessr pro).
+
+The vision persists for the rest of the scene and can be revisited by holding the stone and concentrating. If the individual has passed on entirely and no Spirit remains, the stone absorbs the Vitae and nothing happens. A clean negative result, no false readings. If you were hoping they'd still be around, at least you know now.
+
 #### *Kyros' Shroud*
 
 ***Requirements:*** *a beeswax candle, holy water or oil, a length of fabric large enough to wear as a cloak or wrap, a bundle of hyacinth, 1 scene*
@@ -423,18 +415,6 @@ The Shroud's protective properties depend on your Humanity:
 
 The Shroud is comfy and lasts until dawn. It can be worn over other clothing or wrapped loosely around the shoulders. It doesn't look particularly supernatural unless it changes color, at which point it looks *extremely* supernatural or possibly just so high-fashion that a plebian wouldn't understand. Plan accordingly.
 
-#### *Fungal Ring*
-
-***Requirements:*** *a fresh mushroom, a patch of moist earth (indoors or outdoors), your Vitae, 3 consecutive nights*
-
-You place the mushroom in the earth, drip your Vitae onto it, and wait as patiently as you can. Gain +1 Hunger only on the first night. Over the next 3 nights, additional mushroom caps sprout until they form a ring roughly an arm-span across.
-
-Plants and fungus within the ring require no water, no sunlight, and no tending. They grow at an accelerated rate, fast enough to provide fresh ingredients and reagents every other night or so. At your behest, you can dribble more Vitae onto it, gaining +1 Hunger each time, and ask it to produce specific common botanical and biological Ceremony components (mushrooms, herbs, flowers, mosses, resins, etc.) but not animal parts, metals, stones, crystals, or anything that was never alive. It won't grow you a consecrated stone or a cat's paw, but it will grow you hyacinth, rosemary, some dank weed, and any fungus you could want or need.
-
-The ring perpetually produces the last thing you asked it to make but requires Vitae to sustain, costing +1 Hunger once per month, poured directly onto the soil. Miss one and the ring withers and dies within days, taking everything in it. Multiple rings can be maintained simultaneously if you can afford the upkeep; there is no limit beyond your willingness to bleed for your garden.
-
-The ring looks exactly as strange as you want it to. Mushrooms growing in several perfect circles in someone's basement tends to attract questions from neighbors, mycologists, and anyone with even a passing familiarity with fairy folklore. It's unwise to spend much time in a ring.
-
 #### *Poet's Prose*
 
 *(Requires: **Lambent Dark**)*
@@ -447,9 +427,41 @@ The inscriptions are permanent until destroyed by direct bright light or sunligh
 
 Use it to mark paths through unfamiliar territory, leave coded messages for allies, sign your work, graffiti your Coterie's coffins when they're not around, or annotate the margins of someone else's grimoire (or journal, no judgment). The applications are limited only by your handwriting and how okay you are with stabbing yourself. Kindred who were diabetic in life have a real leg-up on this one.
 
+#### *Subjugating Concatenation*
+
+***Requirements:*** *an arm's length of iron chain, a stone taken from a place of worship, your Vitae, 1 scene*
+
+You firmly grip the iron chain, place the stone in your mouth, and concentrate. Gain +1 Hunger. When you're ready, swallow the stone (yes, the whole thing; it dissolves like a pill, but it hurts a bit going down) and hurl the chain at a manifestation of Oblivion that you don't already control: a Shade, an animated corpse, a shadowy construct, or any entity sustained by an Oblivion Power.
+
+The chain wraps around the target on contact, even if the target is insubstantial. While bound, the manifestation obeys your verbal commands for the rest of the scene. You can maintain control over a number of subjugated manifestations simultaneously equal to your Blood Potency.
+
+This Ceremony has no effect on Spirits, Wraiths, Spectres, or any entity that is *actually dead* rather than *animated by darkness*. The distinction is critical; a Shade peeled from someone's shadow is an Oblivion construct, and animated corpses are effectively puppets powered by the Abyss. A Wraith is a dead person whose soul still has strong opinions and violent impulses. The chain binds the former, the latter requires a conversation, a threat, or a higher-level Ceremony. The chain can be recovered and reused until the next dawn, at which point it crumbles to flakes of rust.
+
+#### *Summon Spirit*
+
+***Requirements:*** *one of the target Spirit's Fetters (identified via **The Binding Fetter** or other means), a visual depiction of the Spirit (photograph, sketch, painting), the Spirit's true name, your Vitae, 1 uninterrupted scene*
+
+You pour your Vitae over the Fetter, study the depiction, and call the Spirit's name aloud. Gain +1 Hunger. The Spirit feels its Fetter's pull and begins the journey from wherever it lingers to your location. If the Veil is thin enough where you stand, the Spirit is pulled through. If the Veil is Impenetrable at the Ceremony site, the Spirit cannot cross and the Ceremony fails silently.
+
+The Spirit appears as a shadow on the nearest surfaces, a quavering silhouette of its living self, from which a harrowing voice might emerge. Spirits can speak the languages they knew in life. They can see and hear everything within Far Range. They cannot touch, move objects, or interact with the physical world.
+
+The Spirit is under no obligation to cooperate. It may be grateful for the contact, curious about the living world, or furious that you're handling its Fetter. Its disposition depends entirely on who it was and how you treat it. Threatening a Spirit's Fetter while it watches is a reliable way to get answers and an even more reliable way to earn a grudge that outlasts even your own existence. The Spirit departs at the end of the scene unless another Ceremony extends its stay.
+
 ---
 
 ### Level 2
+#### *Ashen Relic*
+
+***Requirements:*** *the remains of a destroyed vampire (ash, bones or fragment, fangs, or anything else left behind after Final Death), salt, embalming herbs, your Vitae, 1 uninterrupted scene*
+
+You mix the salt and herbs with your Vitae, coat the remains thoroughly, and speak the Ceremony's solemn words of preservation. Gain +1 Hunger. The remains harden, darken, and stop decaying. What would have crumbled to nothing within hours is now in stasis indefinitely.
+
+This Ceremony preserves one relic per cast: a fang, a finger bone, a vial of ash, a lock of hair, even a skull or femur. Whatever you can get, really.
+
+The relic persists until physically destroyed or exposed to direct sunlight, at which point it disintegrates instantly and dramatically (possibly explosively). It retains enough of the destroyed vampire's essence that ***A Taste for Blood*** and ***Blood Walk*** can read it as though it were a blood sample. ***Abyssal Sight*** reveals a faint residual glow around the relic, visible as a dim echo of the vampire's aura at the moment of Final Death.
+
+Some Kindred preserve relics out of sentiment. Others keep them for leverage, insurance, or identification purposes. The Hecata maintain magnificently macabre ossuaries of preserved remains, meticulously catalogued. You never know when somebody's gonna need an ancient phalange!
+
 #### *Awaken the Homuncular Servant*
 
 ***Requirements:*** *a severed body part (hand, head, foot) or a small animal carcass (no larger than a dog), the weapon used to sever or kill it, your Vitae, 1 scene*
@@ -459,6 +471,18 @@ You coat the weapon in the concoction, use it to prepare the body part or carcas
 The result of this Ceremony is a Homunculus. It can take many forms, all grotesque: a severed hand that scuttles on its fingers (Thing-style), a skull that rolls itself into corners to watch with empty sockets, a skeletal rat that clatters through crawlspaces, or anything else suitably gnarly. It is unfailingly loyal to you and follows your mental commands within Far Range. Past that, it falls limp and inert until you return. It can climb walls, squeeze through gaps, and hide quite effectively if small enough. While it cannot speak or perform complex tasks, it can telepathically send you a single sustained image, scent, or sound per scene.
 
 You can passively maintain a number of active Homunculi simultaneously equal to your Blood Potency. Each lasts for a number of nights equal to your Shadow stat before the animation expires and the remains go still. If you grow attached to a particular Homunculus, you can keep one active indefinitely by letting it rest with you each day and accepting an additional +1 Hunger each time you wake. Homunculi are universally destroyed by 2 points of either kind of Harm, but neither sunlight nor fire can injure them.
+
+#### *Blinding the Alloy Eye*
+
+***Requirements:*** *a piece of metallic mesh (copper works best), your Vitae, a location where the Veil is Thin or thinner, 1 uninterrupted scene*
+
+You spend a scene in solitude at a location where the Veil is Thin or thinner, pressing the mesh against your face while dripping Vitae onto it. Gain +1 Hunger and take 1 Superficial Harm. Spirits of the dead gather around the mesh, drawn by the blood and the thinness between worlds. When the Ceremony completes, the mesh is fused to your skin for the night, and visible to the naked eye until the Harm it inflicted is healed.
+
+For the rest of the night, any camera or other electronic imaging device that captures your image instead displays the face of a dead person. Each camera shows a *different* deceased individual: one feed might show a woman murdered in 1987, another might show a man who drowned just last year, a third might show someone from long ago whose name was never recorded. The Abyss chooses the faces, drawing from its vast archive of the dead, and it often seems to have a sense of humor about its selections. You have no control over which faces appear.
+
+The rest of your body is captured normally, which means security footage shows a figure with your build and clothing but a stranger's face. Investigators who cross-reference multiple images find that no two cameras agree on who they're looking at. ***Abyssal Sight*** reveals your true face through the overlay, but ***Sense the Unseen*** just reveals it as magical.
+
+The mesh must remain on your face for the duration. If removed, lost, or destroyed, the effect ends immediately. The mesh can be reused in future castings of this Ceremony after a thorough cleaning to remove any yucky bits that remain after you peel it out of your facial skin.
 
 #### *Compel Spirit*
 
@@ -478,29 +502,19 @@ You splash your Vitae toward the Spirit and hold the destructive implement again
 
 The compulsion ends when all tasks are fulfilled or when you voluntarily release the Spirit. A compelled Spirit cannot be commanded to destroy its own Fetter, enter Final Death, or do anything that would permanently end its existence. Compelled Spirits return to whence they came upon release, possibly with an eternal enmity toward you that no amount of future Ceremonies will erase — you should treat them as well as possible. If you physically damage the Fetter during the compulsion, the Spirit takes Aggravated Harm and is violently expelled back across the Veil. This ends the Ceremony and guarantees you've made a Spectre. If you don't know what that is, ask whoever taught you this Ceremony why the hell they didn't tell you earlier.
 
-#### *Blinding the Alloy Eye*
+#### *Devil's Tooth*
 
-***Requirements:*** *a piece of metallic mesh (copper works best), your Vitae, a location where the Veil is Thin or thinner, 1 uninterrupted scene*
+***Requirements:*** *fungal spores, a rotten log or equivalent decaying wood, a gallon of coagulated blood (any kind), a section of still-warm human skin, your Vitae, 3 consecutive nights*
 
-You spend a scene in solitude at a location where the Veil is Thin or thinner, pressing the mesh against your face while dripping Vitae onto it. Gain +1 Hunger and take 1 Superficial Harm. Spirits of the dead gather around the mesh, drawn by the blood and the thinness between worlds. When the Ceremony completes, the mesh is fused to your skin for the night, and visible to the naked eye until the Harm it inflicted is healed.
+You coat a section of the log in coagulated blood, drape the skin over it, scatter the spores, and sprinkle your Vitae across the whole nasty little arrangement. Over the next 3 nights, you gain +1 Hunger per sprinkling as fungus germinates and grows across the viscera as it decomposes. On the third night, the log is covered in what looks exactly like *Hydnellum peckii*, white fungal bodies weeping deliciously viscous crimson syrup.
 
-For the rest of the night, any camera or other electronic imaging device that captures your image instead displays the face of a dead person. Each camera shows a *different* deceased individual: one feed might show a woman murdered in 1987, another might show a man who drowned just last year, a third might show someone from long ago whose name was never recorded. The Abyss chooses the faces, drawing from its vast archive of the dead, and it often seems to have a sense of humor about its selections. You have no control over which faces appear.
+The fungus will continue to grow indefinitely, and produces enough syrup each week to slake up to 2 Hunger per Coterie member, consumed directly from the fungus (the ancient texts say to lick it; they dare you). The syrup tastes like strawberry jam's evil twin, but damn, it's nice to have something that isn't blood for a change.
 
-The rest of your body is captured normally, which means security footage shows a figure with your build and clothing but a stranger's face. Investigators who cross-reference multiple images find that no two cameras agree on who they're looking at. ***Abyssal Sight*** reveals your true face through the overlay, but ***Sense the Unseen*** just reveals it as magical.
+**The Catch:** For each point of Hunger slaked from ***Devil's Tooth***, you must make a Hunger Check upon waking the following night. This compounds quickly. Slake 2 Hunger this week, make 2 Hunger Checks when you rise. Breaking this dependency requires going cold turkey on the stuff for a full month, tracked by a 4-segment Syrup Cravings Clock (approximately one segment fills per week of denying yourself the syrup). The Storyteller may impose Forward or Ongoing penalties or other complications as-needed to represent these distracting cravings.
 
-The mesh must remain on your face for the duration. If removed, lost, or destroyed, the effect ends immediately. The mesh can be reused in future castings of this Ceremony after a thorough cleaning to remove any yucky bits that remain after you peel it out of your facial skin.
+One Hunger point's worth of ***Devil's Tooth*** syrup is a valid substitute for the same amount of Vitae in any Power that requires it, making it a valuable reagent for practitioners who'd rather not bleed themselves dry every time they need ingredients.
 
-#### *Ashen Relic*
-
-***Requirements:*** *the remains of a destroyed vampire (ash, bones or fragment, fangs, or anything else left behind after Final Death), salt, embalming herbs, your Vitae, 1 uninterrupted scene*
-
-You mix the salt and herbs with your Vitae, coat the remains thoroughly, and speak the Ceremony's solemn words of preservation. Gain +1 Hunger. The remains harden, darken, and stop decaying. What would have crumbled to nothing within hours is now in stasis indefinitely.
-
-This Ceremony preserves one relic per cast: a fang, a finger bone, a vial of ash, a lock of hair, even a skull or femur. Whatever you can get, really.
-
-The relic persists until physically destroyed or exposed to direct sunlight, at which point it disintegrates instantly and dramatically (possibly explosively). It retains enough of the destroyed vampire's essence that ***A Taste for Blood*** and ***Blood Walk*** can read it as though it were a blood sample. ***Abyssal Sight*** reveals a faint residual glow around the relic, visible as a dim echo of the vampire's aura at the moment of Final Death.
-
-Some Kindred preserve relics out of sentiment. Others keep them for leverage, insurance, or identification purposes. The Hecata maintain magnificently macabre ossuaries of preserved remains, meticulously catalogued. You never know when somebody's gonna need an ancient phalange!
+The fungus lasts until exposed to direct sunlight or physically destroyed. Maintaining multiple plots is possible, but the Ceremony's difficulty increases steeply with each additional plot you cultivate. The Kyasid who developed this Ceremony considered it a breakthrough in sustainable vampiric agriculture. They died of malnutrition. Probably. Don't fact-check that.
 
 #### *Glass Eye*
 
@@ -537,17 +551,3 @@ The Ceremony blesses a number of projectiles equal to three times your Blood Pot
 Against any other target, the projectiles function as normal ammunition with unusually pretty tips. The blessing persists until the projectile is used or until 2 nights have passed, whichever comes first. On unused projectiles that lose their blessing, the gold remains when the magic fades.
 
 This Ceremony originates from religious and martial orders who considered archery an art of focus, patience, and virtue. These nights, it still works well on crossbow bolts and sling ammunition, but firearms are a different matter entirely. The gold melts off at firing temperatures, and bullets move too fast for the blessing to keep up... or something like that. Stick to medieval solutions for medieval problems.
-
-#### *Devil's Tooth*
-
-***Requirements:*** *fungal spores, a rotten log or equivalent decaying wood, a gallon of coagulated blood (any kind), a section of still-warm human skin, your Vitae, 3 consecutive nights*
-
-You coat a section of the log in coagulated blood, drape the skin over it, scatter the spores, and sprinkle your Vitae across the whole nasty little arrangement. Over the next 3 nights, you gain +1 Hunger per sprinkling as fungus germinates and grows across the viscera as it decomposes. On the third night, the log is covered in what looks exactly like *Hydnellum peckii*, white fungal bodies weeping deliciously viscous crimson syrup.
-
-The fungus will continue to grow indefinitely, and produces enough syrup each week to slake up to 2 Hunger per Coterie member, consumed directly from the fungus (the ancient texts say to lick it; they dare you). The syrup tastes like strawberry jam's evil twin, but damn, it's nice to have something that isn't blood for a change.
-
-**The Catch:** For each point of Hunger slaked from ***Devil's Tooth***, you must make a Hunger Check upon waking the following night. This compounds quickly. Slake 2 Hunger this week, make 2 Hunger Checks when you rise. Breaking this dependency requires going cold turkey on the stuff for a full month, tracked by a 4-segment Syrup Cravings Clock (approximately one segment fills per week of denying yourself the syrup). The Storyteller may impose Forward or Ongoing penalties or other complications as-needed to represent these distracting cravings.
-
-One Hunger point's worth of ***Devil's Tooth*** syrup is a valid substitute for the same amount of Vitae in any Power that requires it, making it a valuable reagent for practitioners who'd rather not bleed themselves dry every time they need ingredients.
-
-The fungus lasts until exposed to direct sunlight or physically destroyed. Maintaining multiple plots is possible, but the Ceremony's difficulty increases steeply with each additional plot you cultivate. The Kyasid who developed this Ceremony considered it a breakthrough in sustainable vampiric agriculture. They died of malnutrition. Probably. Don't fact-check that.

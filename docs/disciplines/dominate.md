@@ -110,14 +110,6 @@ Against supernatural creatures, the target must **Stay Chill** to resist. If the
 
 ## Level 3
 
-### *Submerged Directive (Passive)*
-
-*(Requires: **Mesmerize**)*
-
-Your ***Mesmerize*** commands can now include conditional triggers. Instead of "do this now," you can implant "when X happens, do Y." The trigger can be a specific date, a person's arrival, a spoken phrase, a location, or any other observable event.
-
-Only one directive can be embedded per target at a time. The directive lies dormant indefinitely until the trigger condition is met, at which point the target carries out the command as though freshly ***Mesmerized***. The target has no awareness of the embedded command until it activates. Combined with ***Devotion***, these buried commands are exceptionally difficult for other vampires to dislodge.
-
 ### *The Forgetful Mind*
 
 **When you hold someone's gaze for an extended period and carefully describe new memories to replace their old ones,** make a Hunger Check and roll +Wits. This requires a full, uninterrupted scene of focused work; you are verbally painting over the old canvas, one detail at a time. Loud parties, combat, and ticking Clocks are not your friend here.
@@ -137,6 +129,14 @@ The scope of memory you can rewrite depends on your Blood Potency:
 - The process took longer than expected; someone came looking for one of you
 
 **On a 6-,** the target's mind fractures under the strain. They don't remember what you wanted them to forget, but they don't remember what was really there either. The gap is obvious and distressing. The target may develop lasting paranoia, identity issues, or obsessive behavior as their psyche tries to paper over the void.
+
+### *Submerged Directive (Passive)*
+
+*(Requires: **Mesmerize**)*
+
+Your ***Mesmerize*** commands can now include conditional triggers. Instead of "do this now," you can implant "when X happens, do Y." The trigger can be a specific date, a person's arrival, a spoken phrase, a location, or any other observable event.
+
+Only one directive can be embedded per target at a time. The directive lies dormant indefinitely until the trigger condition is met, at which point the target carries out the command as though freshly ***Mesmerized***. The target has no awareness of the embedded command until it activates. Combined with ***Devotion***, these buried commands are exceptionally difficult for other vampires to dislodge.
 
 ---
 

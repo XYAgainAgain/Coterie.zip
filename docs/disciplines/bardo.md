@@ -55,6 +55,14 @@ This Power tracks per person, and only works if you survive the initial blow (th
 
 ## Level 2
 
+### *Bring Forth the Dawn (Passive)*
+
+You have reconnected with the mortal rhythm of day and night. The crushing lethargy that pins other Kindred to their beds or coffins during daylight hours simply doesn't apply to you. **You wake when you choose, sleep when you choose, and function at full capacity regardless of the sun's position in the sky.**
+
+**When you meditate at your Pillar for a full, uninterrupted scene during which you focus on nothing besides resting and resetting,** you can gain the benefits of a full day of slumber. You also gain +2 Ongoing to **Catch the Scent** and **Discern Vibes** rolls made during daylight hours, when the mortal world is fully active and unguarded, and the Kindred who might otherwise notice your inquiries are dead to the world.
+
+Critically, this Power does *not* protect you from sunlight itself. Step outside during the day and you burn like any other vampire. But behind closed curtains, in basements, in windowless rooms, in the back of a moving van with the doors shut? You're as sharp and capable at noon as you are at midnight.
+
 ### *Restore Humanitas*
 
 **When you spend a full, uninterrupted scene in deep meditation, reaching inward past the Beast to touch the mortal soul buried beneath it,** make 2 Hunger Checks and roll +Resolve.
@@ -70,14 +78,6 @@ This Power tracks per person, and only works if you survive the initial blow (th
 **On a 6-,** the meditation fails and the silence fills with the Beast's voice instead of yours. You don't gain temporary Humanity, and the vulnerability of the attempt leaves you shaken. You must immediately **Stay Chill** or Frenzy. The Beast has been reminded how thin the leash really is.
 
 You can only use this Power once per night. The temporary Humanity cannot raise you above 8, regardless of bonuses or other effects. Reaching 9 Humanity (and the abilities it unlocks) requires real work, not a shortcut, however mystical.
-
-### *Bring Forth the Dawn (Passive)*
-
-You have reconnected with the mortal rhythm of day and night. The crushing lethargy that pins other Kindred to their beds or coffins during daylight hours simply doesn't apply to you. **You wake when you choose, sleep when you choose, and function at full capacity regardless of the sun's position in the sky.**
-
-**When you meditate at your Pillar for a full, uninterrupted scene during which you focus on nothing besides resting and resetting,** you can gain the benefits of a full day of slumber. You also gain +2 Ongoing to **Catch the Scent** and **Discern Vibes** rolls made during daylight hours, when the mortal world is fully active and unguarded, and the Kindred who might otherwise notice your inquiries are dead to the world.
-
-Critically, this Power does *not* protect you from sunlight itself. Step outside during the day and you burn like any other vampire. But behind closed curtains, in basements, in windowless rooms, in the back of a moving van with the doors shut? You're as sharp and capable at noon as you are at midnight.
 
 ### *Shifting Sands*
 
@@ -99,6 +99,12 @@ Critically, this Power does *not* protect you from sunlight itself. Step outside
 
 ## Level 3
 
+### *Exuberance (Passive)*
+
+**Whenever you would roll +Blood for a physical Move** (**Dirty Your Claws**, **Reposition**, **Feed**, or any Discipline Power that calls for +Blood in a physical context), you may choose to roll +Resolve instead. Your calm, centered focus lets you push your body past its already extreme vampiric limits by channeling your willpower where an application of Beast-fueled Vitae would normally drive the action.
+
+**If you opt for +Resolve and roll a 6-**, the transcendence snaps back. Take 1 Aggravated Harm as your body reminds you, quite violently, that your spiritual transcendence still has limits. This Harm is in addition to whatever the 6- result already inflicts.
+
 ### *Paradox of Intent*
 
 **When you open your heart and let your cultivated serenity pour outward,** make a Hunger Check and roll +Demeanor.
@@ -115,12 +121,6 @@ Critically, this Power does *not* protect you from sunlight itself. Step outside
 
 The aura breaks the instant you deal Harm to anyone. One kick, one claw, one well-placed brick, and the spell snaps and everyone in the scene sees you clearly. Whatever you were doing before the Harm landed is suddenly retroactively suspicious. The Storyteller determines how witnesses react.
 
-### *Exuberance (Passive)*
-
-**Whenever you would roll +Blood for a physical Move** (**Dirty Your Claws**, **Reposition**, **Feed**, or any Discipline Power that calls for +Blood in a physical context), you may choose to roll +Resolve instead. Your calm, centered focus lets you push your body past its already extreme vampiric limits by channeling your willpower where an application of Beast-fueled Vitae would normally drive the action.
-
-**If you opt for +Resolve and roll a 6-**, the transcendence snaps back. Take 1 Aggravated Harm as your body reminds you, quite violently, that your spiritual transcendence still has limits. This Harm is in addition to whatever the 6- result already inflicts.
-
 ### *A Peaceful Meander*
 
 **When you center yourself, prepare for the worst, and begin to walk with purpose and surety,** make 2 Hunger Checks. For the rest of the scene, you move at exactly the speed you *must*. Any offensive Move made against you requires a 10+ to connect; anything less simply misses. You're always exactly where you need to be, one step ahead, one step aside, moving like a calm river around many stones.
@@ -134,30 +134,6 @@ Unlike ***Blurred Momentum*** (Celerity), there is no recurring Hunger Check cos
 ---
 
 ## Level 4
-
-### *Mummification (Passive)*
-
-**When you wrap yourself in strips of resinous cloth and settle in somewhere dark and undisturbed,** your body hardens into a leathery, desiccated husk. Your skin tightens, your joints lock, and you freeze in place. You look, to all external observation, like you died a very long time ago and were carefully embalmed.
-
-While mummified, all incoming physical Harm is halved (rounded down). Fire and sunlight still deal full Aggravated Harm (the wrappings are *very* flammable, so plan accordingly). Your awareness drops to a dim, dreamlike state; you can sense broad changes in your environment (a door opening, voices, sudden light) but not details. You might see visions of the sun, warm and golden, close enough to touch, yet never painful. It's the most peaceful form of sleep you'll experience as a vampire.
-
-The trance takes at least as long as a full day of slumber, but when it ends, all of your Harm is healed, Superficial and Aggravated. You emerge at 3 Hunger regardless of where you started. You cannot exit the trance voluntarily; it ends when your body is fully restored and not a moment sooner. If something forces you out early (a stake through the heart, being set on fire, being physically dragged into sunlight, your Coterie playing 90s club mixes on the big speakers), you awaken immediately and explode out of the bandage cocoon with whatever Harm remains unhealed... plus now you have to handle whatever woke you up.
-
-### *Ra's Blessing*
-
-**When you intentionally step into direct, unfiltered sunlight and finally let it kiss your cold skin,** make 2 Hunger Checks and roll +Resolve. You must repeat this roll and pay the Hunger Check cost for each scene you wish to remain in the sun.
-
-**On a 10+,** the sun warms you and does nothing else. You can walk, run, sit, talk, and act in full daylight as though you were mortal. You feel its heat everywhere and it feels unbelievably good. Until the scene ends, sunlight deals you no Harm and triggers no Frenzy.
-
-**On a 7–9,** the blessing holds, but the Storyteller chooses 1 complication:
-
-- The light is just slightly too much; your eyes water constantly and you squint involuntarily; take −1 Ongoing to any perceptive or investigative rolls during the scene
-- Your skin prickles and reddens like a bad sunburn; you take 1 Superficial Harm that you can heal normally at the end of the scene, and you look visibly uncomfortable (as anyone would if burnt)
-- The blessing flickers; at one random moment during the scene (Storyteller's choice), you feel a searing flash of heat that forces you to **Stay Chill** or instinctively bolt for the nearest shadow
-
-**On a 6-,** your belief wavers just enough. The sun hits you like it hits every other vampire. Take 5 Aggravated Harm immediately and you must **Stay Chill** or flee for cover in a blind panic. If you were standing in an open field with nowhere to hide, that's going to be a very bad day.
-
-*If you also have Fortitude:* The cost drops to 1 Hunger Check per scene instead of 2. Your body is better equipped to endure what your Spirit is so brazenly attempting.
 
 ### *Boon of Anubis (Passive)*
 
@@ -188,9 +164,42 @@ You can protect a number of mortals up to half your current Humanity, rounded up
 
 **On a 6-,** the object doesn't freeze. If you were trying to stop something dangerous (a projectile, an explosion, a collapsing beam), it hits you at full force like everyone else expected it to. If you were trying to preserve something, it degrades or breaks instead. The failed attempt also leaves a white-gold shimmer in the air that any vampire with ***Sense the Unseen*** will notice immediately.
 
+### *Mummification (Passive)*
+
+**When you wrap yourself in strips of resinous cloth and settle in somewhere dark and undisturbed,** your body hardens into a leathery, desiccated husk. Your skin tightens, your joints lock, and you freeze in place. You look, to all external observation, like you died a very long time ago and were carefully embalmed.
+
+While mummified, all incoming physical Harm is halved (rounded down). Fire and sunlight still deal full Aggravated Harm (the wrappings are *very* flammable, so plan accordingly). Your awareness drops to a dim, dreamlike state; you can sense broad changes in your environment (a door opening, voices, sudden light) but not details. You might see visions of the sun, warm and golden, close enough to touch, yet never painful. It's the most peaceful form of sleep you'll experience as a vampire.
+
+The trance takes at least as long as a full day of slumber, but when it ends, all of your Harm is healed, Superficial and Aggravated. You emerge at 3 Hunger regardless of where you started. You cannot exit the trance voluntarily; it ends when your body is fully restored and not a moment sooner. If something forces you out early (a stake through the heart, being set on fire, being physically dragged into sunlight, your Coterie playing 90s club mixes on the big speakers), you awaken immediately and explode out of the bandage cocoon with whatever Harm remains unhealed... plus now you have to handle whatever woke you up.
+
+### *Ra's Blessing*
+
+**When you intentionally step into direct, unfiltered sunlight and finally let it kiss your cold skin,** make 2 Hunger Checks and roll +Resolve. You must repeat this roll and pay the Hunger Check cost for each scene you wish to remain in the sun.
+
+**On a 10+,** the sun warms you and does nothing else. You can walk, run, sit, talk, and act in full daylight as though you were mortal. You feel its heat everywhere and it feels unbelievably good. Until the scene ends, sunlight deals you no Harm and triggers no Frenzy.
+
+**On a 7–9,** the blessing holds, but the Storyteller chooses 1 complication:
+
+- The light is just slightly too much; your eyes water constantly and you squint involuntarily; take −1 Ongoing to any perceptive or investigative rolls during the scene
+- Your skin prickles and reddens like a bad sunburn; you take 1 Superficial Harm that you can heal normally at the end of the scene, and you look visibly uncomfortable (as anyone would if burnt)
+- The blessing flickers; at one random moment during the scene (Storyteller's choice), you feel a searing flash of heat that forces you to **Stay Chill** or instinctively bolt for the nearest shadow
+
+**On a 6-,** your belief wavers just enough. The sun hits you like it hits every other vampire. Take 5 Aggravated Harm immediately and you must **Stay Chill** or flee for cover in a blind panic. If you were standing in an open field with nowhere to hide, that's going to be a very bad day.
+
+*If you also have Fortitude:* The cost drops to 1 Hunger Check per scene instead of 2. Your body is better equipped to endure what your Spirit is so brazenly attempting.
+
 ---
 
 ## Level 5
+
+### *Hale and Sound (Passive)*
+
+Your Humanity radiates outward like warmth from a hearth. **While you are enjoying the presence of your Coterie,** every member gains the following benefits from your connection to mortality:
+
+- Each Coterie member gains the effects of your **Blush of Life** tier (9–10 Humanity) regardless of their own Humanity without rolling a Hunger Check. This benefit lasts as long as they remain within Far Range of you; if they leave your presence, their **Blush of Life** reverts to their own Humanity tier at the end of the scene as though they had activated it. They might even miss you.
+- Each Coterie member gains the benefits of your ***Gift of Apis*** Perk. Animal blood nourishes them as effectively as human blood, regardless of their Blood Potency, with no BP-related **Feeding** restrictions and no foul taste. The Ventrue can drink squirrel blood. The BP 4 Lasombra can subsist on pigeons. It tastes exactly as delicious as you always insist. It's fine, just try it! C'mon!
+
+These benefits require no roll, no Hunger Check, and no activation. They are simply what it means to stand beside someone who has climbed this high. You are the most human vampire anyone will ever meet, and a little of that rubs off on the people you care about. Thank Caine you unlive forever, right?
 
 ### *The Osiris Ritual*
 
@@ -247,12 +256,3 @@ This Power has two paths. Both require sacrifice. Both reverse what everyone kno
 - The Coterie feels your Final Death viscerally; every member marks 1 Stain and takes −2 Ongoing to all rolls until their next slumber from the grief
 
 **On a 6-,** you meet Final Death and the target does not return. The Pillar is destroyed. The Coterie witnesses the sacrifice fail, and every member marks 2 Stains. Whatever you gave, it wasn't enough, and nobody will ever know why.
-
-### *Hale and Sound (Passive)*
-
-Your Humanity radiates outward like warmth from a hearth. **While you are enjoying the presence of your Coterie,** every member gains the following benefits from your connection to mortality:
-
-- Each Coterie member gains the effects of your **Blush of Life** tier (9–10 Humanity) regardless of their own Humanity without rolling a Hunger Check. This benefit lasts as long as they remain within Far Range of you; if they leave your presence, their **Blush of Life** reverts to their own Humanity tier at the end of the scene as though they had activated it. They might even miss you.
-- Each Coterie member gains the benefits of your ***Gift of Apis*** Perk. Animal blood nourishes them as effectively as human blood, regardless of their Blood Potency, with no BP-related **Feeding** restrictions and no foul taste. The Ventrue can drink squirrel blood. The BP 4 Lasombra can subsist on pigeons. It tastes exactly as delicious as you always insist. It's fine, just try it! C'mon!
-
-These benefits require no roll, no Hunger Check, and no activation. They are simply what it means to stand beside someone who has climbed this high. You are the most human vampire anyone will ever meet, and a little of that rubs off on the people you care about. Thank Caine you unlive forever, right?

@@ -17,6 +17,10 @@ import type { Discipline, ProjectPower } from '../data/types';
 
 /* All rendered markdown is from Coterie's verified JSON parsers (trusted content) */
 
+/* A leading The/A/An is skipped so Powers file the same way the site's pipeline sorts them. */
+const sortName = (name: string) => name.replace(/^(?:the|an?)\s+/i, '');
+const byPowerName = (a: string, b: string) => sortName(a).localeCompare(sortName(b));
+
 function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverlapBonus, buyMode, onRemove }: {
   discipline: Discipline;
   creationToggle?: { selected: boolean; granted: boolean; disabled: boolean; onToggle: () => void };
@@ -44,7 +48,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
 
   const powers = discipline.powers
     .map(p => getPowerStatus(p, discipline.slug))
-    .sort((a, b) => (a.power.level - b.power.level) || a.power.name.localeCompare(b.power.name));
+    .sort((a, b) => (a.power.level - b.power.level) || byPowerName(a.power.name, b.power.name));
   const known = powers.filter(p => p.status === 'known');
   const pending = powers.filter(p => p.status === 'pending');
   const available = powers.filter(p => p.status === 'available');
@@ -240,7 +244,7 @@ function groupByLevel(entries: ProjectPowerWithStatus[]): [number, ProjectPowerW
     arr.push(e);
     m.set(e.pp.level, arr);
   }
-  for (const arr of m.values()) arr.sort((a, b) => a.pp.name.localeCompare(b.pp.name));
+  for (const arr of m.values()) arr.sort((a, b) => byPowerName(a.pp.name, b.pp.name));
   return [...m.entries()].sort((a, b) => a[0] - b[0]);
 }
 

@@ -54,6 +54,20 @@ This does not stack with Celerity Powers that already modify your movement dista
 
 ## Level 3
 
+### *Blink*
+
+**When you swoop across the space to a point up to 2 Range bands away,** make a Hunger Check and roll +Blood. In combat, ***Blink*** replaces your Movement; you can still act before or after you arrive.
+
+**On a 10+,** you end up exactly where you intended, perfectly positioned. Take +1 Forward on whatever you do next.
+
+**On a 7–9,** you still make it, but the Storyteller chooses 1 complication:
+
+- The terrain catches you off guard mid-transit; Disadvantage on your next roll
+- Your passage is anything but subtle; displaced air, a visible blur, shattered glass in your wake, or even the Masquerade Clock advancing because someone just happened to get that on video
+- You overshoot or land slightly off-target; the Storyteller adjusts your final position
+
+**On a 6-,** you stumble, stall, or slam into something mid-transit. You end up somewhere between where you started and where you were going (Storyteller's choice), and you've lost your window to act. Whatever you were rushing toward gets Advantage on whatever they do to you next. Your friends are allowed to laugh.
+
 ### *A Thousand Cuts*
 
 **When you unleash a flurry of strikes against a single target with your claws or an edged weapon,** make a Hunger Check and roll +Blood.
@@ -71,20 +85,6 @@ This does not stack with Celerity Powers that already modify your movement dista
 Regardless of the result, the carnage triggers the Beast in anyone watching. Every vampire within Close Range with 3 or more Hunger must **Stay Chill** or Frenzy from the blood spray with the injured creature as their focal point. On any result except a 6-, allies who know you well have Advantage on this roll.
 
 **On a 6-,** your speed outruns your aim. You tear through everything except your target; the Storyteller decides what you hit instead. The walls are redecorated in arterial red, but it's yours. Take 2 Superficial Harm, and every vampire nearby still has to **Stay Chill** from the scent of your spilled Vitae, with no ally Advantage. If you're a Salubri, everybody has Disadvantage instead because you smell like a snack.
-
-### *Blink*
-
-**When you swoop across the space to a point up to 2 Range bands away,** make a Hunger Check and roll +Blood. In combat, ***Blink*** replaces your Movement; you can still act before or after you arrive.
-
-**On a 10+,** you end up exactly where you intended, perfectly positioned. Take +1 Forward on whatever you do next.
-
-**On a 7–9,** you still make it, but the Storyteller chooses 1 complication:
-
-- The terrain catches you off guard mid-transit; Disadvantage on your next roll
-- Your passage is anything but subtle; displaced air, a visible blur, shattered glass in your wake, or even the Masquerade Clock advancing because someone just happened to get that on video
-- You overshoot or land slightly off-target; the Storyteller adjusts your final position
-
-**On a 6-,** you stumble, stall, or slam into something mid-transit. You end up somewhere between where you started and where you were going (Storyteller's choice), and you've lost your window to act. Whatever you were rushing toward gets Advantage on whatever they do to you next. Your friends are allowed to laugh.
 
 ### *Weaving*
 

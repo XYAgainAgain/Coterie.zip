@@ -36,6 +36,14 @@ Changing your mass back to normal (or returning to this state) counts as a Free 
 
 ## Level 2
 
+### *The False Sip (Passive)*
+
+*(Requires: Fortitude access)*
+
+**When someone offers you a drink you'd rather not take,** you can prevent any blood you consume from actually entering your system and taking effect. Should a suspicious host hand you a chalice of something that smells like it belongs in a Tremere's lab, or if a potential Blood Bond is one sip away from completion: you drink, you taste, and nothing happens.
+
+The blood does not count toward a Blood Bond, cannot inflict Harm upon you, cannot poison you, and does not slake Hunger. You must vomit it back up before the end of the scene or it enters your system normally. Find a bathroom, an alley, a potted plant, or a very understanding friend.
+
 ### *Masque of Death*
 
 *(Requires: Oblivion access)*
@@ -68,14 +76,6 @@ The target counts as having tasted your blood but costs no extra Hunger; this ca
 - You lose access to one of your Disciplines while transformed (Storyteller's choice)
 
 **On a 6-,** the Storyteller makes a Move that interrupts or inhibits your transformation. You don't shift, or worse, you don't *finish* shifting.
-
-### *The False Sip (Passive)*
-
-*(Requires: Fortitude access)*
-
-**When someone offers you a drink you'd rather not take,** you can prevent any blood you consume from actually entering your system and taking effect. Should a suspicious host hand you a chalice of something that smells like it belongs in a Tremere's lab, or if a potential Blood Bond is one sip away from completion: you drink, you taste, and nothing happens.
-
-The blood does not count toward a Blood Bond, cannot inflict Harm upon you, cannot poison you, and does not slake Hunger. You must vomit it back up before the end of the scene or it enters your system normally. Find a bathroom, an alley, a potted plant, or a very understanding friend.
 
 ### *Vicissitude*
 
