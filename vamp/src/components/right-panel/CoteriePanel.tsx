@@ -3,7 +3,9 @@
 import { useSignal } from '@preact/signals';
 import { rulesOpenSection, rulesPulse, switchTab } from '../../state/panel';
 import { gameData } from '../../state/derived';
-import { coterieState, adjustCoterieStat, setHavenDescription, setHavenPicks } from '../../state/coterie';
+import {
+  coterieState, adjustCoterieStat, setHavenDescription, setHavenPicks, COTERIE_STAT_MIN, COTERIE_STAT_MAX,
+} from '../../state/coterie';
 import { editMode } from '../../state/ui';
 import { activeCoterie, createCoterie, joinCoterie, leaveCoterie, activeCharacterId, setStConsent, setStDeclined, castStKickVote } from '../../state/persistence';
 import { activeStConsent, activeStDeclined, consentValid } from '../../state/storyteller';
@@ -14,6 +16,7 @@ import { renderGameMarkdown } from '../../data/transforms';
 import { COTERIE_STAT_NAMES } from '../../data/types';
 import type { CoterieStatName, HavenFeatures, CoterieMove } from '../../data/types';
 import { CollapsibleSection } from './shared';
+import { onActivateKey } from './MovesPanel';
 
 const COTERIE_STAT_DESC: Record<CoterieStatName, string> = {
   Clout: 'Kindred reputation/influence.',
@@ -111,12 +114,14 @@ function CoterieSetup() {
       <p style="color: var(--v-text-secondary); font-size: 0.85rem; margin-bottom: 0.75rem;">
         Pick a Coterie Type. Stats are set automatically.
       </p>
-      <div style="max-height: 22rem; overflow-y: auto;">
+      <div style="max-height: 22rem; overflow-y: auto;" role="radiogroup" aria-label="Coterie Type">
         {data?.coterieTypes.map(ct => {
           const isSelected = selectedType.value === ct.name;
+          const select = () => { selectedType.value = ct.name; };
           return (
             <div key={ct.name} class={`creation-card ${isSelected ? 'creation-card--selected' : ''}`}
-              onClick={() => { selectedType.value = ct.name; }}>
+              role="radio" aria-checked={isSelected} aria-label={ct.name} tabIndex={0}
+              onClick={select} onKeyDown={onActivateKey(select)}>
               <div class="creation-card__name">{ct.name}</div>
               <div class="creation-card__tagline">{ct.coterieStats}</div>
               {isSelected && (
@@ -239,6 +244,8 @@ function HavenSide({
               </button>
             );
           })}
+          {/* Saved picks the current options no longer list still count, so keep them removable */}
+          {selected.filter(o => !options.includes(o)).map(o => pill(o, true))}
         </div>
       )}
 
@@ -304,11 +311,12 @@ export function CoterieMovesList({ moves }: { moves: CoterieMove[] }) {
   const expandedMove = useSignal<string | null>(null);
   return (
     <>
-      {moves.map(cm => (
+      {moves.map(cm => {
+        const toggle = () => { expandedMove.value = expandedMove.value === cm.name ? null : cm.name; };
+        return (
         <div class={`vamp-move-section ${expandedMove.value === cm.name ? 'vamp-move-section--open' : ''}`} key={cm.name}>
-          <div class="vamp-move-section__bar" onClick={() => {
-            expandedMove.value = expandedMove.value === cm.name ? null : cm.name;
-          }}>
+          <div class="vamp-move-section__bar" role="button" tabIndex={0} aria-expanded={expandedMove.value === cm.name}
+            onClick={toggle} onKeyDown={onActivateKey(toggle)}>
             <span class="vamp-move-section__name">{cm.name}</span>
             <span class="vamp-move-section__badge">+Cohesion</span>
           </div>
@@ -351,7 +359,8 @@ export function CoterieMovesList({ moves }: { moves: CoterieMove[] }) {
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -374,7 +383,9 @@ export function CoteriePanel() {
   const coterieMoves = data?.coterieMoves ?? [];
 
   function copyId() {
-    navigator.clipboard?.writeText(coterieId!).then(() => {
+    /* No Clipboard API outside secure contexts */
+    const write = navigator.clipboard ? navigator.clipboard.writeText(coterieId!) : Promise.reject();
+    write.then(() => {
       copied.value = true;
       setTimeout(() => { copied.value = false; }, 2000);
     }).catch(() => {
@@ -421,13 +432,13 @@ export function CoteriePanel() {
                     <button
                       class="vamp-stat__rocker-btn"
                       onClick={() => isEditing && adjustCoterieStat(name, -1)}
-                      disabled={!isEditing}
+                      disabled={!isEditing || val <= COTERIE_STAT_MIN}
                       aria-label={`Decrease ${name}`}
                     >-</button>
                     <button
                       class="vamp-stat__rocker-btn"
                       onClick={() => isEditing && adjustCoterieStat(name, 1)}
-                      disabled={!isEditing}
+                      disabled={!isEditing || val >= COTERIE_STAT_MAX}
                       aria-label={`Increase ${name}`}
                     >+</button>
                   </div>

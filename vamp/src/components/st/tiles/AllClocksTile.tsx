@@ -113,7 +113,7 @@ export function AllClocksTile({ roster }: { roster: StRosterEntry[] }) {
             <div class="vamp-st-clocks__group" key={m.characterId}>
               <h4 class="vamp-st-clocks__heading">{m.name}</h4>
               <div class="vamp-st-clocks__grid">
-                {m.clocks.map(c => <ClockDisplay key={c.id} clock={c} onFill={noop} onUnfill={noop} />)}
+                {m.clocks.map(c => <ClockDisplay key={c.id} clock={c} onFill={noop} onUnfill={noop} readOnly />)}
               </div>
             </div>
           ))}

@@ -33,6 +33,8 @@ export function PortraitEditor({ portraits, name }: Props) {
   const isEdit = editMode.value;
   const isCreationName = creationMode.value && creationStep.value === 'name';
   const showForm = editing.value || isEdit || isCreationName;
+  /* Crop commits replace the array, so key the slideshow on URLs or every nudge restarts it */
+  const urlKey = portraits.map(p => p.url).join('\n');
 
   useEffect(() => {
     if (portraits.length < 2) return;
@@ -40,8 +42,7 @@ export function PortraitEditor({ portraits, name }: Props) {
     let fadeTimer: ReturnType<typeof setTimeout>;
     const timer = setInterval(() => {
       const nextIdx = (activeIndex.value + 1) % portraits.length;
-      // Decode the next image before swapping so Firefox doesn't briefly
-      // paint the raw bitmap at natural size before object-fit settles.
+      // Decode the next image first so it's ready to paint beneath the fade
       const next = new Image();
       next.src = portraits[nextIdx].url;
       const swap = () => {
@@ -61,8 +62,10 @@ export function PortraitEditor({ portraits, name }: Props) {
       cancelled = true;
       clearInterval(timer);
       clearTimeout(fadeTimer);
+      transitioning.value = false;
+      prevIndex.value = -1;
     };
-  }, [portraits]);
+  }, [urlKey]);
 
   if (showForm) {
     return (
@@ -84,7 +87,8 @@ export function PortraitEditor({ portraits, name }: Props) {
 
   const idx = activeIndex.value % Math.max(1, portraits.length);
   const current = portraits[idx];
-  const prev = prevIndex.value >= 0 ? portraits[prevIndex.value % portraits.length] : null;
+  const prevIdx = prevIndex.value >= 0 ? prevIndex.value % portraits.length : -1;
+  const prev = prevIdx >= 0 && prevIdx !== idx ? portraits[prevIdx] : null;
 
   return (
     <div
@@ -93,7 +97,10 @@ export function PortraitEditor({ portraits, name }: Props) {
     >
       {current ? (
         <>
+          {/* Index keys make the img already on screen the one that fades out. Unkeyed, it took the
+              next src and crop at once, and the old bitmap briefly painted with the new crop's zoom. */}
           <img
+            key={idx}
             class="vamp-identity__portrait-img"
             src={current.url}
             alt={name}
@@ -101,6 +108,7 @@ export function PortraitEditor({ portraits, name }: Props) {
           />
           {prev && transitioning.value && (
             <img
+              key={prevIdx}
               class="vamp-identity__portrait-img vamp-identity__portrait-img--outgoing"
               src={prev.url}
               alt=""
@@ -157,7 +165,10 @@ function PortraitLightbox({ portraits, start, name, onClose }: { portraits: Port
   }
 
   const n = portraits.length;
-  const cur = portraits[idx.value % n];
+  /* A sync can empty the list while the lightbox is open */
+  useEffect(() => { if (n === 0) onClose(); }, [n]);
+  const cur = n > 0 ? portraits[idx.value % n] : undefined;
+  if (!cur) return null;
   const multi = n > 1;
   return (
     <dialog
@@ -282,11 +293,52 @@ function PortraitCropFrame({ portrait, index, name }: { portrait: Portrait; inde
   );
 }
 
+/* Existing entries keep their crop; new URLs start centered */
+export function portraitsFromUrls(urls: string[], portraits: Portrait[]): Portrait[] {
+  return urls
+    .filter(u => u.trim())
+    .map(url => portraits.find(p => p.url === url) ?? { url, x: 50, y: 50, scale: 1 });
+}
+
+/* Three-way merge of the stored list changing under an open form: keep the form's own
+   additions and removals (relative to `base`) on top of `incoming`. */
+export function mergePortraitDrafts(base: string[], drafts: string[], incoming: string[]): string[] {
+  const filled = drafts.filter(u => u.trim());
+  const removed = new Set(base.filter(u => !filled.includes(u)));
+  const added = filled.filter(u => !base.includes(u));
+  const kept = incoming.filter(u => !removed.has(u));
+  return [...kept, ...added.filter(u => !kept.includes(u))];
+}
+
 function PortraitUrlForm({ portraits, onDone }: { portraits: Portrait[]; onDone: () => void }) {
   const urls = portraits.map(p => p.url);
   const drafts = useSignal<string[]>([...urls, '']);
   const validity = useSignal<Record<number, boolean | null>>({});
   const listRef = useRef<HTMLDivElement>(null);
+  const base = useRef(urls);
+  /* The stored URL each row stands for, so X still finds it after an unsaved edit to the row */
+  const origins = useRef<(string | null)[]>([...urls, null]);
+
+  const urlKey = urls.join('\n');
+  useEffect(() => {
+    if (urlKey === base.current.join('\n')) return;
+    const merged = mergePortraitDrafts(base.current, drafts.value, urls);
+    base.current = urls;
+    const stored = (u: string | null) => (u && urls.includes(u) ? u : null);
+    if (merged.join('\n') === drafts.value.filter(u => u.trim()).join('\n')) {
+      origins.current = drafts.value.map((u, i) => stored(u) ?? stored(origins.current[i] ?? null));
+      return;
+    }
+    origins.current = [...merged.map(stored), null];
+    const oldValidity = validity.value;
+    const v: Record<number, boolean | null> = {};
+    merged.forEach((u, i) => {
+      const old = drafts.value.indexOf(u);
+      if (old >= 0 && old in oldValidity) v[i] = oldValidity[old];
+    });
+    drafts.value = [...merged, ''];
+    validity.value = v;
+  }, [urlKey]);
 
   const validate = useCallback(async (idx: number, url: string) => {
     if (!url.trim()) {
@@ -302,36 +354,39 @@ function PortraitUrlForm({ portraits, onDone }: { portraits: Portrait[]; onDone:
     next[idx] = value;
     if (idx === next.length - 1 && value.trim()) {
       next.push('');
+      origins.current = [...origins.current, null];
     }
     drafts.value = next;
     validate(idx, value);
   }
 
-  function save() {
-    const valid = drafts.value
-      .filter(u => u.trim())
-      .map(url => {
-        const existing = portraits.find(p => p.url === url);
-        return existing ?? { url, x: 50, y: 50, scale: 1 };
-      });
-    /* Discord CDN links carry expiry params and die within days */
-    if (valid.some(p => /(?:media|cdn)\.discordapp\.(?:net|com)/i.test(p.url))) {
+  function save(list: string[], done: boolean) {
+    const valid = portraitsFromUrls(list, portraits);
+    /* Discord CDN links carry expiry params and die within days; warn once, when one is added */
+    if (valid.some(p => !urls.includes(p.url) && /(?:media|cdn)\.discordapp\.(?:net|com)/i.test(p.url))) {
       showToast('Discord image links expire after a few days! Re-upload your portrait to a host like Imgur and use that URL instead.', 'warning');
     }
     updateCharacter({ portraits: valid });
-    onDone();
+    if (done) onDone();
   }
 
+  /* One bad row does not block the rest, so leaving the form can't lose good URLs. Stored
+     URLs are kept even if they fail now (an offline check would otherwise wipe them all). */
   function validateAndSave() {
     const snapshot = drafts.value.filter(u => u.trim());
-    if (snapshot.length === 0) { save(); return; }
+    if (snapshot.length === 0) { save(snapshot, true); return; }
     Promise.all(snapshot.map(u => validateImageUrl(u))).then(results => {
-      const invalid = snapshot.filter((_, i) => !results[i]);
-      if (invalid.length > 0) {
-        showToast('That portrait URL doesn\'t point to a valid image. Try a different one.', 'error');
-        return;
-      }
-      save();
+      /* A row removed while images were loading must not be resurrected */
+      const keep = snapshot.filter((u, i) => (results[i] || urls.includes(u)) && drafts.value.includes(u));
+      if (results.every(Boolean)) { save(keep, true); return; }
+      const flagged = { ...validity.value };
+      drafts.value.forEach((u, i) => {
+        const j = snapshot.indexOf(u);
+        if (j >= 0 && !results[j]) flagged[i] = false;
+      });
+      validity.value = flagged;
+      showToast('That portrait URL doesn\'t point to a valid image. Try a different one.', 'error');
+      save(keep, false);
     });
   }
 
@@ -343,6 +398,7 @@ function PortraitUrlForm({ portraits, onDone }: { portraits: Portrait[]; onDone:
     if (e.key === 'Escape') {
       e.preventDefault();
       drafts.value = [...urls, ''];
+      origins.current = [...urls, null];
       validity.value = {};
       onDone();
     }
@@ -355,10 +411,17 @@ function PortraitUrlForm({ portraits, onDone }: { portraits: Portrait[]; onDone:
     validateAndSave();
   }
 
+  /* Removal saves at once: focus never leaves the form here, so no blur-save would follow.
+     Only the stored list is touched, so an unchecked URL in another row isn't saved with it. */
   function removeUrl(idx: number) {
+    const removed = [origins.current[idx], drafts.value[idx]].find(u => u && urls.includes(u));
+    const at = !removed ? -1 : portraits[idx]?.url === removed ? idx : portraits.findIndex(p => p.url === removed);
+    if (at >= 0) updateCharacter({ portraits: portraits.filter((_, i) => i !== at) });
     const next = drafts.value.filter((_, i) => i !== idx);
-    if (next.length === 0 || next[next.length - 1].trim()) next.push('');
+    const nextOrigins = origins.current.filter((_, i) => i !== idx);
+    if (next.length === 0 || next[next.length - 1].trim()) { next.push(''); nextOrigins.push(null); }
     drafts.value = next;
+    origins.current = nextOrigins;
     const v: Record<number, boolean | null> = {};
     for (const [k, val] of Object.entries(validity.value)) {
       const n = Number(k);
@@ -369,7 +432,7 @@ function PortraitUrlForm({ portraits, onDone }: { portraits: Portrait[]; onDone:
   }
 
   return (
-    <div class="vamp-portrait-form" ref={listRef} onBlur={handleFormBlur}>
+    <div class="vamp-portrait-form" ref={listRef} onFocusOut={handleFormBlur}>
       {drafts.value.map((url, i) => {
         const valid = validity.value[i];
         const isInvalid = valid === false;

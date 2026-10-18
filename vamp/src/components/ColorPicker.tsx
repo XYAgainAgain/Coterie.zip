@@ -1,4 +1,4 @@
-import { useRef } from 'preact/hooks';
+import { useReducer, useRef } from 'preact/hooks';
 
 /* In-panel HSV color picker: a saturation/value field plus a hue strip, fully themeable
    (no native OS picker). Emits "#rrggbb" on every drag. The hex text field lives in the
@@ -49,7 +49,9 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (hex
   const [dh, ds, dv] = hexToHsv(value);
   /* Hue is undefined at gray and saturation at black, so keep the last meaningful ones. */
   const last = useRef({ h: dh, s: ds });
-  if (ds > 0 && dv > 0) last.current.h = dh;
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  /* Hue 360 round-trips as 0, so only adopt the decoded hue when the kept one can't make this color */
+  if (ds > 0 && dv > 0 && hsvToHex(last.current.h, ds, dv) !== hsvToHex(dh, ds, dv)) last.current.h = dh;
   if (dv > 0) last.current.s = ds;
   const h = last.current.h;
   const s = dv > 0 ? ds : last.current.s;
@@ -67,6 +69,9 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (hex
     const r = hueRef.current?.getBoundingClientRect();
     if (!r) return;
     const hue = clamp01((e.clientX - r.left) / r.width) * 360;
+    /* Gray and black round-trip with no hue, so the strip owns it directly */
+    last.current.h = hue;
+    rerender(0);
     onChange(hsvToHex(hue, s, v));
   }
 

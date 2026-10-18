@@ -366,10 +366,16 @@ export interface Gift {
   createdAt: number;
 }
 
-export interface Prerequisite {
+export interface PrereqOption {
   type: 'power' | 'discipline';
   name: string;
 }
+
+/* Every entry must hold, and an anyOf holds when any one option does. A condition is
+   fictional (a nightly rite, who's present), so it never gates learning. */
+export type Prerequisite =
+  | { type: 'anyOf'; options: PrereqOption[] }
+  | { type: 'condition'; text: string };
 
 export interface DataFile<T> {
   version: number;

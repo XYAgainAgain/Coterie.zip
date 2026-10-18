@@ -79,6 +79,18 @@ export interface PendingUpgrade {
   xpCost: number;
 }
 
+/* An XP buy that took effect immediately, refundable until New Night. Queued buys
+   refund through pendingUpgrades instead. */
+export type Purchase = { id: string; xpCost: number } & (
+  | { type: 'move'; move: string }
+  | { type: 'stat'; stat: StatName }
+  | { type: 'bp' }
+  | { type: 'discipline-access'; slug: string }
+  | { type: 'discipline-power'; powerName: string }
+  /* Flaws and Banes grant XP, so their cost is negative: what actually landed under the cap */
+  | { type: 'merit' | 'flaw' | 'bane'; name: string }
+);
+
 /* TODO: drag-to-reposition + scroll-to-zoom crop UI for portraits.
    Data model is ready (x/y/scale per portrait). gLightbox shows full uncropped image;
    the crop only affects the 1:1 square display. */
@@ -101,6 +113,7 @@ export interface CharacterState {
   knownProjectPowers: string[];
   advancedMoves: string[];
   pendingUpgrades: PendingUpgrade[];
+  purchases: Purchase[];
   bp: number;
   hunger: number;
   humanity: number;
@@ -215,6 +228,7 @@ export const BLANK_CHARACTER: CharacterState = {
   knownProjectPowers: [],
   advancedMoves: [],
   pendingUpgrades: [],
+  purchases: [],
   bp: 0,
   hunger: 0,
   humanity: 7,
@@ -368,14 +382,17 @@ export interface StainOutcome {
   lostHumanity: boolean;
 }
 
-/* Marking a Stain costs 1 Humanity (and clears Stains) once Stains hit 5 or fill the
-   remaining track, whichever comes first. */
-export function applyStain(humanity: number, stains: number): StainOutcome {
-  const next = stains + 1;
-  if (next >= 5 || humanity + next >= 10) {
-    return { humanity: Math.max(0, humanity - 1), stains: 0, lostHumanity: true };
+/* Stains cost 1 Humanity once they hit 5 or fill the missing track, whichever comes first,
+   and any past that threshold roll over toward the next loss. */
+export function applyStain(humanity: number, stains: number, count = 1): StainOutcome {
+  const threshold = (hum: number) => Math.max(1, Math.min(5, 10 - hum));
+  let h = humanity;
+  let s = stains + count;
+  while (s >= threshold(h)) {
+    s -= threshold(h);
+    h = Math.max(0, h - 1);
   }
-  return { humanity, stains: next, lostHumanity: false };
+  return { humanity: h, stains: s, lostHumanity: h < humanity || s < stains + count };
 }
 
 export interface RemorseOutcome {
@@ -516,6 +533,7 @@ export function removeModifier(id: string) {
   };
 }
 
+/* A Forward/Ongoing that reaches 0 leaves the list, as with the bar's quick steppers. */
 export function adjustModifierValue(id: string, delta: number) {
   const updated: Modifier[] = [];
   for (const m of character.value.modifiers) {
@@ -524,7 +542,7 @@ export function adjustModifierValue(id: string, delta: number) {
     const next = m.type === 'hold'
       ? Math.max(0, m.value + delta)
       : Math.max(-5, Math.min(5, m.value + delta));
-    if (m.type === 'hold' && next <= 0) continue;
+    if (m.type === 'hold' ? next <= 0 : next === 0) continue;
     updated.push({ ...m, value: next });
   }
   character.value = { ...character.value, modifiers: updated };
@@ -600,6 +618,15 @@ export function clearDiceMode() {
   };
 }
 
+/* Single-die checks spend the manual dice mode but never an armed surge, which they can't use. */
+export function clearCheckDiceMode() {
+  character.value = {
+    ...character.value,
+    modifiers: character.value.modifiers.filter(m =>
+      m.type !== 'disadvantage' && !(m.type === 'advantage' && m.source !== BLOOD_SURGE_SOURCE)),
+  };
+}
+
 export function newScene() {
   character.value = {
     ...character.value,
@@ -616,7 +643,7 @@ export function newScene() {
 
 function quickAdjustUniversal(type: 'forward' | 'ongoing', delta: number) {
   const mods = character.value.modifiers;
-  const existing = mods.find(m => m.type === type && m.source === MANUAL_SOURCE && !m.target);
+  const existing = mods.find(m => m.type === type && m.source === MANUAL_SOURCE && !m.target && !m.stats);
   if (existing) {
     const next = Math.max(-5, Math.min(5, existing.value + delta));
     if (next === 0) {
@@ -641,14 +668,24 @@ export function quickAddHold() {
   addModifier({ type: 'hold', value: 1, target: null, source: MANUAL_SOURCE });
 }
 
-// The arrows negate one another: a standing opposite cancels back to Flat before the
-// chosen one can be set, so a single click never jumps straight across the two states.
+/* Drops every modifier of one dice-mode side; an armed surge goes back to the bank. */
+function clearDiceSide(type: 'advantage' | 'disadvantage') {
+  const char = character.value;
+  const surgeArmed = type === 'advantage'
+    && char.modifiers.some(m => m.type === 'advantage' && m.source === BLOOD_SURGE_SOURCE);
+  character.value = {
+    ...char,
+    bloodSurgeAdvantages: char.bloodSurgeAdvantages + (surgeArmed ? 1 : 0),
+    modifiers: char.modifiers.filter(m => m.type !== type),
+  };
+}
+
+// The arrows negate one another: a standing opposite (from any source) cancels back to Flat
+// before the chosen one can be set, so a single click never jumps straight across the two states.
 function quickToggleEither(self: 'advantage' | 'disadvantage', other: 'advantage' | 'disadvantage') {
   const mods = character.value.modifiers;
-  const existingOther = mods.find(m => m.type === other && m.source === MANUAL_SOURCE);
-  const existingSelf = mods.find(m => m.type === self && m.source === MANUAL_SOURCE);
-  if (existingOther) { removeModifier(existingOther.id); return; }
-  if (existingSelf) { removeModifier(existingSelf.id); return; }
+  if (mods.some(m => m.type === other)) { clearDiceSide(other); return; }
+  if (mods.some(m => m.type === self)) { clearDiceSide(self); return; }
   addModifier({ type: self, target: null, source: MANUAL_SOURCE });
 }
 
@@ -683,7 +720,8 @@ export function cycleDebtState(id: string, reverse: boolean) {
     ...character.value,
     debts: character.value.debts.map(d => {
       if (d.id !== id) return d;
-      const idx = cycle.indexOf(d.state);
+      /* An unknown state reads as empty, the same baseline in both directions */
+      const idx = Math.max(0, cycle.indexOf(d.state));
       const next = reverse
         ? cycle[(idx - 1 + cycle.length) % cycle.length]
         : cycle[(idx + 1) % cycle.length];
@@ -694,23 +732,6 @@ export function cycleDebtState(id: string, reverse: boolean) {
 
 export function quickToggleDisadvantage() { quickToggleEither('disadvantage', 'advantage'); }
 
-
-/* Buy an Advanced Move for 5 XP; no-op if unaffordable or already owned. */
-export function buyAdvancedMove(name: string) {
-  const cur = character.value;
-  if (cur.xp < 5 || cur.advancedMoves.includes(name)) return;
-  updateCharacter({ advancedMoves: [...cur.advancedMoves, name], xp: cur.xp - 5 });
-}
-
-export function addPendingUpgrade(upgrade: Omit<PendingUpgrade, 'id'>) {
-  character.value = {
-    ...character.value,
-    pendingUpgrades: [
-      ...character.value.pendingUpgrades,
-      { ...upgrade, id: crypto.randomUUID() },
-    ],
-  };
-}
 
 export function removePendingUpgrade(id: string) {
   const upgrade = character.value.pendingUpgrades.find(u => u.id === id);
@@ -729,19 +750,24 @@ function applyPendingUpgrades() {
   let newBP = character.value.bp;
   const newDisciplines = [...character.value.unlockedDisciplines];
   const newPowers = [...character.value.knownPowers];
+  /* An upgrade the sheet already has (BP maxed, access or Power added by hand) refunds its XP */
+  let refund = 0;
 
   for (const u of pending) {
-    if (u.type === 'bp') {
-      newBP = Math.min(5, newBP + 1);
+    if (u.type === 'bp' && newBP < 5) {
+      newBP += 1;
     } else if (u.type === 'discipline-access' && u.slug && !newDisciplines.includes(u.slug)) {
       newDisciplines.push(u.slug);
     } else if (u.type === 'discipline-power' && u.powerName && !newPowers.includes(u.powerName)) {
       newPowers.push(u.powerName);
+    } else {
+      refund += u.xpCost;
     }
   }
 
   character.value = {
     ...character.value,
+    xp: Math.min(10, character.value.xp + refund),
     bp: newBP,
     unlockedDisciplines: newDisciplines,
     knownPowers: newPowers,
@@ -759,6 +785,7 @@ export function newNight(fedLastNight = false): SlumberHealOutcome {
     ...character.value,
     hunger: Math.min(5, hungerAtBed + 1),
     harm: { superficial: heal.superficial, aggravated: heal.aggravated },
+    purchases: [],
     bloodSurgesUsed: 0,
     bloodSurgeAdvantages: 0,
     quickHealUsedThisScene: false,
@@ -806,6 +833,8 @@ export function updateNote(id: string, patch: Partial<Pick<Note, 'title' | 'body
 
 export function reorderNotes(fromIndex: number, toIndex: number) {
   const notes = [...character.value.notes];
+  /* A drag index can go stale when a sync or delete lands mid-drag */
+  if (fromIndex < 0 || fromIndex >= notes.length || toIndex < 0 || toIndex >= notes.length) return;
   const [moved] = notes.splice(fromIndex, 1);
   notes.splice(toIndex, 0, moved);
   character.value = { ...character.value, notes };
@@ -877,6 +906,7 @@ export function moveItem(id: string, target: string | null) {
 }
 
 export function setItemQty(id: string, qty: number) {
+  if (!Number.isFinite(qty)) return;
   const q = Math.max(1, Math.floor(qty));
   setItems(character.value.items.map(i => (i.id === id ? { ...i, qty: q } : i)));
 }

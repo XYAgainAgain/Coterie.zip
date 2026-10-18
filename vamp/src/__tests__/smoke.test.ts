@@ -230,6 +230,13 @@ describe('applyStain', () => {
   it('floors Humanity at 0', () => {
     expect(applyStain(0, 4)).toEqual({ humanity: 0, stains: 0, lostHumanity: true });
   });
+
+  it('rolls Stains past the threshold over toward the next loss', () => {
+    // Humanity 7 leaves 3 boxes: 2 + 2 Stains costs 1 Humanity and carries 1 over.
+    expect(applyStain(7, 2, 2)).toEqual({ humanity: 6, stains: 1, lostHumanity: true });
+    // Humanity raised to 8 under 3 Stains: the next one costs 1 and 2 roll over.
+    expect(applyStain(8, 3)).toEqual({ humanity: 7, stains: 2, lostHumanity: true });
+  });
 });
 
 describe('resolveRemorse', () => {

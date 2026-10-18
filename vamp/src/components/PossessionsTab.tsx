@@ -1,4 +1,4 @@
-import { signal, useSignal } from '@preact/signals';
+import { signal, useSignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { ComponentChildren } from 'preact';
@@ -17,6 +17,7 @@ import {
 import { isContainerItem, CONTAINER_TAG, isDescendant, collectSubtree } from '../data/itemTree';
 import { ITEM_TYPES, type Item, type TagRef, type ItemType, type ItemTag } from '../data/types';
 import { debounce } from '../utils/debounce';
+import { useDisarm } from '../utils/useDisarm';
 import { moveToast, takeToast } from '../data/gifts';
 import { Tooltip } from './Tooltip';
 import {
@@ -91,25 +92,47 @@ function effectFor(ref: TagRef, catalog: Map<string, ItemTag>): string {
 const tagKey = (t: TagRef, i: number) => `${t.base}|${t.param ?? ''}|${t.custom?.label ?? ''}|${i}`;
 
 /* Template tags are singletons (one per base); plain/custom stack. Adding/removing the
-   Container tag mirrors the isContainer flag the move/nest rules key off. */
+   Container tag mirrors the isContainer flag the move/nest rules key off, in either store. */
 function commitTag(store: ItemStore, item: Item, ref: TagRef) {
   const isTemplate = ref.base in TEMPLATE_TAGS;
   const base = isTemplate ? item.tags.filter(t => t.base !== ref.base) : item.tags;
-  store.update(item.id, { tags: [...base, ref] });
-  if (ref.base === CONTAINER_TAG && store === CHAR_STORE) setItemContainer(item.id, true);
+  const tags = [...base, ref];
+  if (ref.base !== CONTAINER_TAG) store.update(item.id, { tags });
+  else if (store === CHAR_STORE) { store.update(item.id, { tags }); setItemContainer(item.id, true); }
+  else store.update(item.id, { tags, isContainer: true });
   editDirty.value = true;
 }
 
 function removeTagAt(store: ItemStore, item: Item, index: number) {
-  const removed = item.tags[index];
-  store.update(item.id, { tags: item.tags.filter((_, i) => i !== index) });
-  if (removed?.base === CONTAINER_TAG && store === CHAR_STORE) setItemContainer(item.id, false);
+  const tags = item.tags.filter((_, i) => i !== index);
+  const uncontainer = item.tags[index]?.base === CONTAINER_TAG && !tags.some(t => t.base === CONTAINER_TAG);
+  if (!uncontainer) store.update(item.id, { tags });
+  else if (store === CHAR_STORE) { store.update(item.id, { tags }); setItemContainer(item.id, false); }
+  else {
+    /* Haven stores patch one item per write, so each child gets its own write spilling it up a
+       level; otherwise its containerId points at a non-container and it drops off every list. */
+    for (const child of coterieState.value.havenItems) {
+      if (child.containerId === item.id) store.update(child.id, { containerId: item.containerId ?? HAVEN_ID });
+    }
+    store.update(item.id, { tags, isContainer: false });
+  }
   editDirty.value = true;
+}
+
+/* Tag data names categories in the plural, except the mass nouns Tech and Intel. */
+export function tagCategoryFor(type: ItemType): string {
+  if (type === 'Miscellaneous') return 'Misc.';
+  if (type === 'Tech' || type === 'Intel') return type;
+  return `${type}s`;
+}
+
+function stashName(): string {
+  return character.value.playbook === 'Tzimisce' ? 'Hoard' : 'Stash';
 }
 
 function zoneLabel(target: string | null): string {
   if (target === null) return 'On You';
-  if (target === STASH_ID) return 'the Stash';
+  if (target === STASH_ID) return `the ${stashName()}`;
   if (target === HAVEN_ID) return 'the Haven';
   const it = character.value.items.find(i => i.id === target) ?? coterieState.value.havenItems.find(i => i.id === target);
   return it ? (it.name || 'the bag') : 'the bag';
@@ -142,15 +165,19 @@ function DebouncedInput({ value, onSave, placeholder, multiline, className }: {
   className?: string;
 }) {
   const draft = useSignal(value);
-  const save = useRef(debounce(onSave, 3000)).current;
+  const dirty = useRef(false);
+  const save = useRef(debounce((v: string) => { dirty.current = false; onSave(v); }, 3000)).current;
   useEffect(() => () => save.flush(), [save]);
+  /* Adopt outside changes (a Coterie-mate's rename) unless there's unsaved typing to protect. */
+  useEffect(() => { if (!dirty.current) draft.value = value; }, [value]);
   const onInput = (e: Event) => {
     const text = (e.target as HTMLInputElement | HTMLTextAreaElement).value;
     draft.value = text;
+    dirty.current = true;
     save(text);
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { save.cancel(); draft.value = value; (e.target as HTMLElement).blur(); }
+    if (e.key === 'Escape') { save.cancel(); dirty.current = false; draft.value = value; (e.target as HTMLElement).blur(); }
     else if (e.key === 'Enter' && !multiline) save.flush();
   };
   const Tag = multiline ? 'textarea' : 'input';
@@ -232,7 +259,7 @@ function TagPicker({ item, catalog, store }: { item: Item; catalog: Map<string, 
   const showAll = useSignal(false);
 
   const owned = new Set(item.tags.map(t => t.base));
-  const typeCat = item.type === 'Miscellaneous' ? 'Misc.' : `${item.type}s`;
+  const typeCat = tagCategoryFor(item.type);
   const relevant = (t: ItemTag) => t.categories.includes(typeCat) || t.categories.includes('All');
 
   function backToList() { step.value = 'list'; base.value = ''; val.value = ''; }
@@ -264,7 +291,7 @@ function TagPicker({ item, catalog, store }: { item: Item; catalog: Map<string, 
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } }}
         />
         <span class="vamp-poss-picker__suffix">{base.value.startsWith('N-') ? `-${base.value.slice(2)}` : ''}</span>
-        <button class="vamp-poss-btn vamp-poss-btn--primary" disabled={!val.value.trim()} onClick={commit}>Apply</button>
+        <button class="vamp-poss-btn vamp-poss-btn--primary" disabled={numeric ? !isWholeAtLeast(val.value, 0) : !val.value.trim()} onClick={commit}>Apply</button>
         <button class="vamp-poss-btn" onClick={backToList}>Back</button>
       </div>
     );
@@ -470,9 +497,9 @@ function GiveControl({ item }: { item: Item }) {
         <div class="vamp-poss-menu__list">
           {item.qty > 1 && (
             <div class="vamp-poss-give__qty">
-              <button onClick={() => { qty.value = Math.max(1, qty.value - 1); }}>−</button>
+              <button aria-label="Give one fewer" onClick={() => { qty.value = Math.max(1, qty.value - 1); }}>−</button>
               <span>{qty.value} of {item.qty}</span>
-              <button onClick={() => { qty.value = Math.min(item.qty, qty.value + 1); }}>+</button>
+              <button aria-label="Give one more" onClick={() => { qty.value = Math.min(item.qty, qty.value + 1); }}>+</button>
             </div>
           )}
           {members.map(m => (
@@ -485,9 +512,10 @@ function GiveControl({ item }: { item: Item }) {
 }
 
 /* Deleting a bag never destroys its contents: prompt for a safe bucket first (locked
-   ruling 2026-06-13). Empty bags and loose items use a plain two-click confirm. */
+   ruling). Empty bags and loose items use a plain two-click confirm. */
 function DeleteControl({ item, contents, inCoterie }: { item: Item; contents: Item[]; inCoterie: boolean }) {
   const confirm = useSignal(false);
+  useDisarm(confirm);
   const key = `bag:${item.id}`;
   const bagOpen = openMenu.value === key;
   /* Count the whole subtree, not just direct children: nested contents ride along too. */
@@ -515,7 +543,7 @@ function DeleteControl({ item, contents, inCoterie }: { item: Item; contents: It
           <div class="vamp-poss-menu__list">
             <div class="vamp-poss-menu__note">Send {moving} item{moving === 1 ? '' : 's'} to:</div>
             <button class="vamp-poss-menu__item" onClick={() => redistribute(null)}>On You</button>
-            <button class="vamp-poss-menu__item" onClick={() => redistribute(STASH_ID)}>Stash</button>
+            <button class="vamp-poss-menu__item" onClick={() => redistribute(STASH_ID)}>{stashName()}</button>
             {inCoterie && <button class="vamp-poss-menu__item" onClick={() => redistribute(HAVEN_ID)}>Haven</button>}
           </div>
         )}
@@ -527,6 +555,7 @@ function DeleteControl({ item, contents, inCoterie }: { item: Item; contents: It
     <button
       class={`vamp-poss-btn vamp-poss-btn--del ${confirm.value ? 'vamp-poss-btn--danger' : ''}`}
       onMouseLeave={() => { confirm.value = false; }}
+      onBlur={() => { confirm.value = false; }}
       onClick={() => { confirm.value ? removeItem(item.id) : (confirm.value = true); }}
     >{confirm.value ? 'Sure?' : 'Delete'}</button>
   );
@@ -584,7 +613,7 @@ function ItemRow({ item, allItems, havenItems, catalog, inCoterie, stashLabel, r
             onClick={(e) => { e.stopPropagation(); toggleEquip(item.id); }}
           />
         )}
-        <button class="vamp-poss-row__main" onClick={() => toggleRow(item.id)}>
+        <button class="vamp-poss-row__main" aria-expanded={expanded} onClick={() => toggleRow(item.id)}>
           <span class="vamp-poss-row__name">{item.name || 'Unnamed'}</span>
           {item.qty > 1 && <span class="vamp-poss-row__qty">×{item.qty}</span>}
           <span class="vamp-poss-row__chips">
@@ -609,9 +638,9 @@ function ItemRow({ item, allItems, havenItems, catalog, inCoterie, stashLabel, r
               <MoveMenu item={item} targets={moveTargetsFor(item, allItems, havenItems, inCoterie, stashLabel)} />
               <GiveControl item={item} />
               <span class="vamp-poss-qty">
-                <button class="vamp-poss-btn" onClick={() => updateItem(item.id, { qty: Math.max(1, item.qty - 1) })}>−</button>
+                <button class="vamp-poss-btn" aria-label={`Decrease quantity of ${item.name || 'Unnamed'}`} onClick={() => updateItem(item.id, { qty: Math.max(1, item.qty - 1) })}>−</button>
                 <EditableQty qty={item.qty} onSet={(n) => updateItem(item.id, { qty: n })} />
-                <button class="vamp-poss-btn" onClick={() => updateItem(item.id, { qty: item.qty + 1 })}>+</button>
+                <button class="vamp-poss-btn" aria-label={`Increase quantity of ${item.name || 'Unnamed'}`} onClick={() => updateItem(item.id, { qty: item.qty + 1 })}>+</button>
               </span>
               <DeleteControl item={item} contents={children} inCoterie={inCoterie} />
             </div>
@@ -643,6 +672,7 @@ function HavenRow({ item, allHaven, charItems, catalog, inCoterie, stashLabel, r
   depth?: number;
 }) {
   const confirmDel = useSignal(false);
+  useDisarm(confirmDel);
   const expanded = isExpanded(item.id);
   const editing = editingId.value === item.id;
   const ordered = orderTags(item.tags);
@@ -662,7 +692,7 @@ function HavenRow({ item, allHaven, charItems, catalog, inCoterie, stashLabel, r
     >
       <div class="vamp-poss-row__line">
         {!readOnly && <span class="vamp-poss-row__grip" title="Drag to move" {...drag.listeners}>⋮⋮</span>}
-        <button class="vamp-poss-row__main" onClick={() => toggleRow(item.id)}>
+        <button class="vamp-poss-row__main" aria-expanded={expanded} onClick={() => toggleRow(item.id)}>
           <span class="vamp-poss-row__name">{item.name || 'Unnamed'}</span>
           {item.qty > 1 && <span class="vamp-poss-row__qty">×{item.qty}</span>}
           <span class="vamp-poss-row__chips">
@@ -687,13 +717,14 @@ function HavenRow({ item, allHaven, charItems, catalog, inCoterie, stashLabel, r
             <div class="vamp-poss-row__actions">
               <MoveMenu item={item} targets={moveTargetsFor(item, charItems, allHaven, inCoterie, stashLabel)} />
               <span class="vamp-poss-qty">
-                <button class="vamp-poss-btn" onClick={() => adjustHavenItemQty(item.id, -1)}>−</button>
+                <button class="vamp-poss-btn" aria-label={`Decrease quantity of ${item.name || 'Unnamed'}`} onClick={() => adjustHavenItemQty(item.id, -1)}>−</button>
                 <EditableQty qty={item.qty} onSet={(n) => updateHavenItem(item.id, { qty: n })} />
-                <button class="vamp-poss-btn" onClick={() => adjustHavenItemQty(item.id, 1)}>+</button>
+                <button class="vamp-poss-btn" aria-label={`Increase quantity of ${item.name || 'Unnamed'}`} onClick={() => adjustHavenItemQty(item.id, 1)}>+</button>
               </span>
               <button
                 class={`vamp-poss-btn vamp-poss-btn--del ${confirmDel.value ? 'vamp-poss-btn--danger' : ''}`}
                 onMouseLeave={() => { confirmDel.value = false; }}
+                onBlur={() => { confirmDel.value = false; }}
                 onClick={() => { confirmDel.value ? removeHavenItem(item.id) : (confirmDel.value = true); }}
               >{confirmDel.value ? 'Sure?' : 'Delete'}</button>
             </div>
@@ -898,9 +929,12 @@ export function PossessionsTab() {
     const onDocClick = (e: MouseEvent) => {
       if (!(e.target as Element)?.closest?.('.vamp-poss-menu')) openMenu.value = null;
     };
+    const onDocKey = (e: KeyboardEvent) => { if (e.key === 'Escape') openMenu.value = null; };
     document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKey);
     return () => {
       document.removeEventListener('click', onDocClick);
+      document.removeEventListener('keydown', onDocKey);
       expandedIds.value = new Set();
       editingId.value = null;
       editDirty.value = false;
@@ -919,7 +953,7 @@ export function PossessionsTab() {
   const havenItems = coterieState.value.havenItems;
   const havenTop = havenItems.filter(i => i.containerId === HAVEN_ID);
   const inCoterie = !!activeCoterie.value;
-  const stashLabel = character.value.playbook === 'Tzimisce' ? 'Hoard' : 'Stash';
+  const stashLabel = stashName();
   const stashIcon = stashLabel === 'Hoard' ? 'treasure-chest.svg' : 'coffin.svg';
 
   const rowProps = { allItems: items, havenItems, catalog, inCoterie, stashLabel, readOnly };

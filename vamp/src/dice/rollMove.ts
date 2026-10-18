@@ -1,9 +1,9 @@
 import { h } from 'preact';
 import {
-  clearForwards, clearDiceMode, bloodSurge, bloodSurgeActive, character,
+  clearForwards, clearDiceMode, clearCheckDiceMode, bloodSurge, bloodSurgeActive, character,
   setHunger, setHumanity, setHarm, resolveRemorse, superficialHealAmount, updateCharacter,
 } from '../state/character';
-import { forceToast } from '../state/toasts';
+import { forceToast, showToast } from '../state/toasts';
 import { netAdvantage, checkAdvantage, bloodSurgesRemaining, hungerPenalty, feedingRoll, banePenalty } from '../state/derived';
 import type { AdvantageState } from '../state/derived';
 import { diceEngine } from './diceState';
@@ -145,12 +145,17 @@ async function animateDice(dice: number[]): Promise<void> {
     return;
   }
 
-  engine.clearDice();
-  await engine.spawnFromSpinner(dice.length);
-  engine.fixDieResults(dice);
-  await engine.waitForSettle();
-  const speed = getRollSpeed();
-  engine.fadeDiceOut(Math.round(3000 / speed), Math.round(600 / speed));
+  /* The result is already decided and its modifiers spent, so a render failure must not eat the roll */
+  try {
+    engine.clearDice();
+    await engine.spawnFromSpinner(dice.length);
+    engine.fixDieResults(dice);
+    await engine.waitForSettle();
+    const speed = getRollSpeed();
+    engine.fadeDiceOut(Math.round(3000 / speed), Math.round(600 / speed));
+  } catch (err) {
+    console.error('[Dice] Animation failed; reporting the roll without it', err);
+  }
 }
 
 export async function performRoll(statName: StatName, opts: RollOptions = {}): Promise<RollBreakdown | null> {
@@ -301,6 +306,13 @@ function rollSingleCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
   return { kept: [die], dropped: [], value: die, advantage };
 }
 
+/* Like rollMove, a check spends the armed dice mode; runs before a surge arms its own Advantage */
+function rollCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
+  const check = rollSingleCheck(forced);
+  clearCheckDiceMode();
+  return check;
+}
+
 /* Resolve a Hunger Check result against current Hunger, applying +1 on failure.
    At 0 Hunger, only a 6 is safe (hunger.md); otherwise you must roll over Hunger. */
 function applyHungerResult(value: number): boolean {
@@ -340,7 +352,7 @@ export async function performHungerCheck(forced?: 'advantage' | 'disadvantage'):
   if (rolling) return null;
   rolling = true;
   try {
-    const check = rollSingleCheck(forced);
+    const check = rollCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
     const hungerBefore = character.value.hunger;
     const safe = applyHungerResult(check.value);
@@ -364,7 +376,7 @@ export async function performRemorseCheck(forced?: 'advantage' | 'disadvantage')
   if (rolling) return null;
   rolling = true;
   try {
-    const check = rollSingleCheck(forced);
+    const check = rollCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
     const char = character.value;
     const stains = char.stains;
@@ -395,11 +407,15 @@ export async function performQuickHeal(forced?: 'advantage' | 'disadvantage'): P
   if (rolling) return null;
   rolling = true;
   try {
-    const check = rollSingleCheck(forced);
+    const check = rollCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
-    const safe = applyHungerResult(check.value);
     /* Re-read after the animation: Harm edits made while the dice tumble must survive */
     const now = character.value;
+    if (now.harm.superficial === 0) {
+      showToast('No Superficial Harm left to heal.', 'warning');
+      return null;
+    }
+    const safe = applyHungerResult(check.value);
     const maxHeal = superficialHealAmount(now.bp);
     const newSuperficial = Math.max(0, now.harm.superficial - maxHeal);
     const healed = now.harm.superficial - newSuperficial;
@@ -426,7 +442,7 @@ export async function performBloodSurge(forced?: 'advantage' | 'disadvantage'): 
   if (rolling) return null;
   rolling = true;
   try {
-    const check = rollSingleCheck(forced);
+    const check = rollCheck(forced);
     await animateDice([...check.kept, ...check.dropped]);
     const safe = applyHungerResult(check.value);
     const bp = character.value.bp;

@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { isTypingContext } from '../utils/isTypingContext';
 import { activeDialog } from '../state/dialog';
 import { guideActive } from '../state/guide';
@@ -59,6 +59,7 @@ function toggleFont() {
 }
 
 export function TextRocker() {
+  const resetRef = useRef<HTMLButtonElement>(null);
   /* Keyboard shortcuts: -/+ resize, 0 resets, f swaps font. Suppressed while typing. */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -81,6 +82,12 @@ export function TextRocker() {
   }, []);
 
   const s = textScale.value;
+  /* A button that disables at its limit drops keyboard focus to body, so hand it to Reset */
+  function step(e: MouseEvent, delta: number) {
+    setScale(textScale.value + delta);
+    const atLimit = delta < 0 ? textScale.value <= SCALE_MIN : textScale.value >= SCALE_MAX;
+    if (atLimit && e.currentTarget === document.activeElement) resetRef.current?.focus();
+  }
   const nextFont = fontMode.value === 'sans' ? 'Serif' : 'Sans-serif';
   /* Preview the target font on the Tt button so the swap is self-explanatory */
   const ttFamily = fontMode.value === 'sans' ? "'Merriweather', serif" : "'Merriweather Sans', sans-serif";
@@ -92,10 +99,11 @@ export function TextRocker() {
         type="button"
         aria-label="Decrease text size"
         title="Decrease text size"
-        onClick={() => setScale(textScale.value - SCALE_STEP)}
+        onClick={e => step(e, -SCALE_STEP)}
         disabled={s <= SCALE_MIN}
       >&minus;</button>
       <button
+        ref={resetRef}
         class="vamp-rocker__btn"
         type="button"
         aria-label="Reset text size"
@@ -115,7 +123,7 @@ export function TextRocker() {
         type="button"
         aria-label="Increase text size"
         title="Increase text size"
-        onClick={() => setScale(textScale.value + SCALE_STEP)}
+        onClick={e => step(e, SCALE_STEP)}
         disabled={s >= SCALE_MAX}
       >+</button>
     </div>

@@ -1,5 +1,3 @@
-import { signal } from '@preact/signals';
-
 /* Recolors a base theme from one accent hex: overrides the accent-family --_* tokens inline
    on <html>, subtly re-hues Sunset/Abyss backgrounds (Night stays neutral), and themes dice. */
 
@@ -9,11 +7,15 @@ export type EyeAnim = 'heartbeat' | 'shimmer' | 'dilate' | 'glow' | 'breathe' | 
 export interface CustomTheme {
   base: ThemeBase;
   accent: string;
-  /* Optional complementary second accent for custom-theme flair; defaults to accent's complement. */
-  accent2?: string;
+  /* Optional complementary second accent for custom-theme flair; defaults to accent's complement.
+     Cleared with null, since the merge save keeps an omitted key's old value. */
+  accent2?: string | null;
   /* Second-accent toggle; default on. Off reverts to the single-accent visual style. */
   accentB?: boolean;
   eyeAnim: EyeAnim;
+  /* The eye's custom position on a sheet, saved so a picked base theme sticks; absent means on.
+     Off keeps the palette but shows the device theme, to viewers too. /st ignores it. */
+  active?: boolean;
   /* Optional dice styling; defaulted on read so older saved themes still work. */
   diceFont?: string;
   diceMetalness?: number;
@@ -27,11 +29,6 @@ export const DICE_FONTS = [
 
 export const DEFAULT_DICE_FONT = 'Metamorphous, serif';
 export const DEFAULT_DICE_METALNESS = 0.3;
-
-/* Intent flag: the eye is on the "custom" position for the current sheet. In-memory only;
-   the device localStorage theme always stores one of the three real themes, never "custom".
-   The lifecycle effect (customThemeLifecycle.ts) reads this and applies/clears the palette. */
-export const customThemeActive = signal(false);
 
 /* Accept "#rrggbb" / "rrggbb" / "#rgb" / "rgb"; return canonical "#rrggbb" or null. */
 export function normalizeHex(input: string): string | null {

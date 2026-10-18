@@ -1,14 +1,26 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useId } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { switchContentTab } from '../../state/panel';
 import { currentPlaybook, gameData, statCap, parseXPValue, xpRange, grantedBaneXP, startingXPPool } from '../../state/derived';
-import { character, setXP, updateCharacter, addPendingUpgrade, buyAdvancedMove, type CharacterState } from '../../state/character';
-import { editMode, enterDisciplineBuyMode } from '../../state/ui';
+import { character, updateCharacter, removePendingUpgrade, type CharacterState } from '../../state/character';
+import {
+  buyStat, buyBP, BP_LOCKED_PLAYBOOKS, refundPurchase, refundBlocker, purchaseLabel,
+  buyMerit, takeFlaw, takeBane,
+} from '../../state/purchases';
+import { confirmSpend, confirmRefund, confirmGain } from '../confirmSpend';
+import { editMode, enterDisciplineBuyMode, viewingOtherSheet } from '../../state/ui';
 import { creationMode, creationStep } from '../../state/creation';
 import { renderGameMarkdown } from '../../data/transforms';
 import { STAT_NAMES } from '../../data/types';
 import type { StatName, Merit, Flaw } from '../../data/types';
-import { CollapsibleSection } from './shared';
+import { CollapsibleSection, confirmBuyAdvancedMove } from './shared';
+import { onActivateKey } from './MovesPanel';
+import { showToast } from '../../state/toasts';
+
+/* Creation XP is pool minus spent, so shrinking the pool below what's spent can't land */
+function warnNegativeXP(what: string, nextXP: number) {
+  showToast(`${what} would leave you at ${nextXP} XP. Refund ${-nextXP} XP of purchases first.`, 'warning');
+}
 
 function groupByCategory<T extends { category: string }>(items: T[]): [string, T[]][] {
   const map = new Map<string, T[]>();
@@ -154,9 +166,6 @@ function getSubSelectionOptions(name: string, char: CharacterState): string[] | 
   return typeof def.options === 'function' ? def.options(char) : def.options;
 }
 
-/* These BP 0 Playbooks can't raise BP with XP (blood-potency.md) */
-const BP_LOCKED_PLAYBOOKS = new Set(['Thin-Blood', 'Ghoul']);
-
 /* All rendered markdown here is from Coterie's verified JSON parsers (trusted content) */
 export function AdvancementPanel() {
   const data = gameData.value;
@@ -164,6 +173,8 @@ export function AdvancementPanel() {
   const pb = currentPlaybook.value;
   const isCreation = creationMode.value && creationStep.value === 'xp';
   const isEdit = editMode.value;
+  /* Edit mode outside creation: Merits, Flaws, and Banes go through XP like Powers (BUY/TAKE or a free ADD) */
+  const xpButtons = isEdit && !isCreation;
   const bpLocked = BP_LOCKED_PLAYBOOKS.has(char.playbook);
   /* Queued BP upgrades count toward the cap, or BP 4 could buy two that clamp to one */
   const projectedBp = char.bp + char.pendingUpgrades.filter(u => u.type === 'bp').length;
@@ -179,9 +190,12 @@ export function AdvancementPanel() {
       /* Granted Banes (Baali) exist before this snapshot, so fold their XP in here;
          user-chosen extras come later and adjust XP imperatively */
       const base = Math.min(10, Math.max(1, cur.bp) * 2 + grantedBaneXP(cur.folkloricBanes));
+      /* The pool restarts here, so earlier buys can't be refunded into it */
       updateCharacter({
         startingDisciplines: [...cur.unlockedDisciplines],
         xp: base,
+        purchases: [],
+        pendingUpgrades: [],
       });
     }
   }, [isCreation, char.unlockedDisciplines.length]);
@@ -238,16 +252,14 @@ export function AdvancementPanel() {
     if (existing) {
       const nextFlaws = cur.flaws.filter(f => f.name !== name);
       const nextXP = startingXPPool({ ...cur, flaws: nextFlaws }) - spent;
-      if (isCreation && nextXP < 0) return;
+      if (isCreation && nextXP < 0) { warnNegativeXP(`Dropping ${name}`, nextXP); return; }
       updateCharacter({
         flaws: nextFlaws,
         ...(isCreation ? { xp: nextXP } : {}),
       });
     } else {
-      /* Baneful Blood inherits a declared NPC patron's bloodline as its starting pick */
-      const seed = name === 'Baneful Blood' && cur.ghoulPatron?.bloodline
-        ? { selection: cur.ghoulPatron.bloodline } : {};
-      const nextFlaws = [...cur.flaws, { name, xpGain: effectiveGain, ...seed }];
+      const selection = flawSeed(name, cur);
+      const nextFlaws = [...cur.flaws, { name, xpGain: effectiveGain, ...(selection ? { selection } : {}) }];
       updateCharacter({
         flaws: nextFlaws,
         ...(isCreation ? { xp: startingXPPool({ ...cur, flaws: nextFlaws }) - spent } : {}),
@@ -274,7 +286,7 @@ export function AdvancementPanel() {
     if (existing) {
       const nextBanes = cur.folkloricBanes.filter(b => b.baneName !== baneName);
       const nextXP = startingXPPool({ ...cur, folkloricBanes: nextBanes }) - spent;
-      if (isCreation && nextXP < 0) return;
+      if (isCreation && nextXP < 0) { warnNegativeXP(`Dropping ${baneName}`, nextXP); return; }
       updateCharacter({
         folkloricBanes: nextBanes,
         ...(isCreation ? { xp: nextXP } : {}),
@@ -292,32 +304,44 @@ export function AdvancementPanel() {
     const cur = character.value;
     const spent = startingXPPool(cur) - cur.xp;
     const nextXP = startingXPPool({ ...cur, baneChoice: choice }) - spent;
-    if (isCreation && nextXP < 0) return;
+    if (isCreation && nextXP < 0) { warnNegativeXP('Switching Banes', nextXP); return; }
     updateCharacter({
       baneChoice: choice,
       ...(isCreation ? { xp: nextXP } : {}),
     });
   }
 
-  function purchaseStat(stat: StatName) {
-    const cur = character.value;
-    if (cur.xp < 8 || cur.stats[stat] >= cap) return;
-    updateCharacter({
-      stats: { ...cur.stats, [stat]: cur.stats[stat] + 1 },
-      xp: cur.xp - 8,
-    });
+  async function buyMeritWithXP(name: string, xpCost: string) {
+    if (await confirmSpend(parseXPValue(xpCost), <>take the Merit <strong>{name}</strong></>)) buyMerit(name, xpCost);
   }
 
-  function purchaseBP() {
-    const cur = character.value;
-    const queued = cur.pendingUpgrades.filter(u => u.type === 'bp').length;
-    if (cur.xp < 10 || cur.bp + queued >= 5 || cur.hunger !== 0 || BP_LOCKED_PLAYBOOKS.has(cur.playbook)) return;
-    if (isCreation) {
-      updateCharacter({ bp: Math.min(5, cur.bp + 1), xp: cur.xp - 10 });
-    } else {
-      setXP(cur.xp - 10);
-      addPendingUpgrade({ type: 'bp', xpCost: 10 });
-    }
+  async function takeFlawForXP(name: string, xpGain: string) {
+    if (await confirmGain(parseXPValue(xpGain))) takeFlaw(name, xpGain, flawSeed(name, character.value));
+  }
+
+  async function takeBaneForXP(baneName: string, xpGain: string) {
+    if (await confirmGain(parseXPValue(xpGain))) takeBane(baneName, xpGain);
+  }
+
+  /* Taken tonight: undo through the ledger so its XP moves back. Older picks just leave. */
+  async function dropExtra(type: 'merit' | 'flaw' | 'bane', name: string, remove: () => void) {
+    const p = character.value.purchases.find(x => x.type === type && x.name === name);
+    if (p) await refund(p.xpCost, () => refundPurchase(p.id));
+    else remove();
+  }
+
+  async function purchaseStat(stat: StatName) {
+    if (await confirmSpend(8, <>raise {stat} to +{char.stats[stat] + 1}</>)) buyStat(stat);
+  }
+
+  async function purchaseBP() {
+    if (await confirmSpend(10, <>raise Blood Potency to {projectedBp + 1}</>, !isCreation)) buyBP(isCreation);
+  }
+
+  async function refund(cost: number, run: () => string | null | void) {
+    if (!(await confirmRefund(cost))) return;
+    const blocker = run();
+    if (blocker) showToast(blocker, 'warning');
   }
 
   function handleUnlockAccess() {
@@ -357,16 +381,30 @@ export function AdvancementPanel() {
         <span class="vamp-advancement-xp__value">{char.xp}</span>
       </div>
 
-      {char.pendingUpgrades.length > 0 && (
-        <CollapsibleSection title="Pending (New Night)" defaultOpen>
+      {(char.purchases.length > 0 || char.pendingUpgrades.length > 0) && (
+        <CollapsibleSection title="Purchases" pill="until New Night" defaultOpen>
           <div class="vamp-adv-pending">
-            {char.pendingUpgrades.map(u => (
-              <div key={u.id} class="vamp-adv-pending__item">
-                <span>{u.type === 'bp' ? 'Blood Potency +1' : u.type === 'discipline-access' ? `Unlock ${u.slug}` : `Learn ${u.powerName}`}</span>
-                <span class="vamp-adv-pending__cost">{u.xpCost} XP</span>
-              </div>
+            {char.purchases.map(p => (
+              <PurchaseRow
+                key={p.id}
+                label={purchaseLabel(p, data)}
+                cost={p.xpCost}
+                blocker={refundBlocker(char, p, data, creationMode.value)}
+                onRefund={viewingOtherSheet.value ? undefined : () => void refund(p.xpCost, () => refundPurchase(p.id))}
+              />
             ))}
-            <p class="vamp-adv-pending__note">These apply when you click New Night.</p>
+            {char.pendingUpgrades.map(u => (
+              <PurchaseRow
+                key={u.id}
+                label={purchaseLabel(u, data)}
+                cost={u.xpCost}
+                pending
+                onRefund={viewingOtherSheet.value ? undefined : () => void refund(u.xpCost, () => removePendingUpgrade(u.id))}
+              />
+            ))}
+            {char.pendingUpgrades.length > 0 && (
+              <p class="vamp-adv-pending__note">Pending upgrades apply when you click New Night.</p>
+            )}
           </div>
         </CollapsibleSection>
       )}
@@ -426,7 +464,10 @@ export function AdvancementPanel() {
                   selected={selected}
                   granted={granted}
                   disabled={disabled}
-                  onToggle={() => toggleFolkloricBane(bane.baneName, bane.xpGain)}
+                  onToggle={() => (xpButtons && selected
+                    ? void dropExtra('bane', bane.baneName, () => toggleFolkloricBane(bane.baneName, bane.xpGain))
+                    : toggleFolkloricBane(bane.baneName, bane.xpGain))}
+                  onTakeForXP={xpButtons ? () => void takeBaneForXP(bane.baneName, bane.xpGain) : undefined}
                 />
               );
             })}
@@ -465,12 +506,15 @@ export function AdvancementPanel() {
                         merit={merit}
                         selected={selected}
                         disabled={disabled}
-                        onToggle={(chosen) => toggleMerit(merit.name, merit.xpCost, chosen)}
+                        onToggle={(chosen) => (xpButtons && selected
+                          ? void dropExtra('merit', merit.name, () => toggleMerit(merit.name, merit.xpCost))
+                          : toggleMerit(merit.name, merit.xpCost, chosen))}
+                        onBuy={xpButtons ? (chosen) => void buyMeritWithXP(merit.name, chosen ?? merit.xpCost) : undefined}
                         subOptions={opts}
                         selection={sel?.selection}
                         onSelectionChange={(v) => setMeritSelection(merit.name, v)}
                         storedXP={sel?.xpCost}
-                        xpAvailable={isCreation ? char.xp : undefined}
+                        xpAvailable={isCreation || xpButtons ? char.xp : undefined}
                       />
                     );
                   })}
@@ -512,7 +556,10 @@ export function AdvancementPanel() {
                         flaw={flaw}
                         selected={selected}
                         disabled={disabled}
-                        onToggle={(chosen) => toggleFlaw(flaw.name, flaw.xpGain, chosen)}
+                        onToggle={(chosen) => (xpButtons && selected
+                          ? void dropExtra('flaw', flaw.name, () => toggleFlaw(flaw.name, flaw.xpGain))
+                          : toggleFlaw(flaw.name, flaw.xpGain, chosen))}
+                        onTakeForXP={xpButtons ? (chosen) => void takeFlawForXP(flaw.name, chosen ?? flaw.xpGain) : undefined}
                         subOptions={opts}
                         selection={sel?.selection}
                         onSelectionChange={(v) => setFlawSelection(flaw.name, v)}
@@ -527,7 +574,8 @@ export function AdvancementPanel() {
         </CollapsibleSection>
       )}
 
-      <CollapsibleSection title="Discipline Access" pill="3 or 5 XP">
+      <CollapsibleSection title="Discipline Access"
+        pill={char.playbook === 'Caitiff' ? `3 or ${5 + Math.max(1, char.bp)} XP` : '3 or 5 XP'}>
         <p class="vamp-adv-extras-list__hint">
           Unlock new Disciplines on the Disciplines tab.
         </p>
@@ -540,17 +588,19 @@ export function AdvancementPanel() {
         <div class="vamp-adv-stats">
           {STAT_NAMES.map(stat => {
             const val = char.stats[stat];
+            /* An unassigned Custom Archetype slot is NaN */
+            const assigned = Number.isFinite(val);
             const atCap = val >= cap;
             return (
               <button
                 key={stat}
                 class={`vamp-adv-stat-btn ${atCap ? 'vamp-adv-stat-btn--capped' : ''}`}
-                disabled={atCap || char.xp < 8}
-                onClick={() => purchaseStat(stat)}
+                disabled={!assigned || atCap || char.xp < 8}
+                onClick={() => void purchaseStat(stat)}
               >
                 <span class="vamp-adv-stat-btn__name">{stat}</span>
                 <span class="vamp-adv-stat-btn__val">
-                  {val >= 0 ? '+' : ''}{val} {atCap ? '(max)' : `→ +${val + 1}`}
+                  {!assigned ? '—' : <>{val >= 0 ? '+' : ''}{val} {atCap ? '(max)' : `→ +${val + 1}`}</>}
                 </span>
               </button>
             );
@@ -567,7 +617,7 @@ export function AdvancementPanel() {
                 key={move.name}
                 class={`vamp-adv-move-btn ${unlocked ? 'vamp-adv-move-btn--unlocked' : ''}`}
                 disabled={unlocked || char.xp < 5}
-                onClick={() => buyAdvancedMove(move.name)}
+                onClick={() => void confirmBuyAdvancedMove(move.name)}
               >
                 {unlocked && <span class="vamp-adv-move-btn__check">{'✓'}</span>}
                 {move.name}
@@ -582,7 +632,7 @@ export function AdvancementPanel() {
           <button
             class="vamp-advancement-acquire"
             disabled={bpLocked || char.xp < 10 || projectedBp >= 5 || char.hunger !== 0}
-            onClick={purchaseBP}
+            onClick={() => void purchaseBP()}
           >
             Increase to BP {projectedBp + 1}
           </button>
@@ -600,22 +650,65 @@ export function AdvancementPanel() {
   );
 }
 
-function FolkloricBaneRow({ bane, selected, granted, disabled, onToggle }: {
+/* Baneful Blood inherits a declared NPC patron's bloodline as its starting pick */
+function flawSeed(name: string, char: CharacterState): string | undefined {
+  return name === 'Baneful Blood' ? char.ghoulPatron?.bloodline || undefined : undefined;
+}
+
+function PurchaseRow({ label, cost, pending, blocker, onRefund }: {
+  label: string;
+  cost: number;
+  pending?: boolean;
+  blocker?: string | null;
+  onRefund?: () => void;
+}) {
+  const blockerId = useId();
+  const showBlocker = !!onRefund && !!blocker;
+  const undoLabel = cost < 0 ? 'Undo' : 'Refund';
+  return (
+    <div class="vamp-adv-purchase">
+      <div class="vamp-adv-pending__item">
+        <span>
+          {label}
+          {pending && <span class="vamp-adv-purchase__tag"> (pending)</span>}
+        </span>
+        <span class="vamp-adv-purchase__actions">
+          <span class="vamp-adv-pending__cost">{cost < 0 ? `+${-cost}` : cost} XP</span>
+          {onRefund && (
+            <button class="vamp-btn vamp-btn--sm vamp-btn--unselect" disabled={!!blocker} onClick={onRefund}
+              aria-label={`${undoLabel} ${label}`} aria-describedby={showBlocker ? blockerId : undefined}>
+              {undoLabel}
+            </button>
+          )}
+        </span>
+      </div>
+      {showBlocker && <p id={blockerId} class="vamp-adv-purchase__blocked">{blocker}</p>}
+    </div>
+  );
+}
+
+function FolkloricBaneRow({ bane, selected, granted, disabled, onToggle, onTakeForXP }: {
   bane: { baneName: string; consequences: string; xpGain: string };
   selected: boolean;
   granted?: boolean;
   disabled: boolean;
   onToggle: () => void;
+  onTakeForXP?: () => void;
 }) {
   const expanded = useSignal(false);
+  const toggle = () => { expanded.value = !expanded.value; };
   return (
     <div class={`vamp-adv-extra-row ${selected ? 'vamp-adv-extra-row--selected' : ''}`}>
-      <div class="vamp-adv-extra-row__header" onClick={() => { expanded.value = !expanded.value; }}>
+      <div class="vamp-adv-extra-row__header" onClick={toggle}>
         <span class={`vamp-disc__bat vamp-disc__bat--sm ${expanded.value ? 'vamp-disc__bat--open' : ''}`} />
-        <span class="vamp-adv-extra-row__name">{bane.baneName}</span>
+        <span class="vamp-adv-extra-row__name" role="button" tabIndex={0} aria-expanded={expanded.value}
+          onKeyDown={onActivateKey(toggle)}>{bane.baneName}</span>
         <span class="vamp-adv-extra-row__cost vamp-adv-extra-row__cost--gain">{bane.xpGain}</span>
         {granted ? (
           <span class="vamp-disc__badge vamp-disc__badge--granted">Granted</span>
+        ) : onTakeForXP && !selected ? (
+          <XPPickButtons name={bane.baneName} xp={parseXPValue(bane.xpGain)} gain disabled={disabled}
+            onXP={onTakeForXP} onAdd={onToggle} />
         ) : (
           <button
             class={`vamp-btn vamp-btn--sm ${selected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
@@ -632,6 +725,31 @@ function FolkloricBaneRow({ bane, selected, granted, disabled, onToggle }: {
         />
       )}
     </div>
+  );
+}
+
+/* Edit mode's pair for an untaken extra: spend or gain its XP, or ADD it free when the Storyteller grants it */
+function XPPickButtons({ name, xp, gain, disabled, cantAfford, onXP, onAdd }: {
+  name: string;
+  xp: number;
+  gain?: boolean;
+  disabled: boolean;
+  cantAfford?: boolean;
+  onXP: () => void;
+  onAdd: () => void;
+}) {
+  return (
+    <>
+      <button class="vamp-btn vamp-btn--sm vamp-btn--buy" disabled={disabled || cantAfford}
+        aria-label={`${gain ? 'Take' : 'Buy'} ${name} (${gain ? '+' : ''}${xp} XP)`}
+        onClick={(e) => { e.stopPropagation(); onXP(); }}>
+        {gain ? `TAKE (+${xp} XP)` : `BUY (${xp} XP)`}
+      </button>
+      <button class="vamp-btn vamp-btn--sm vamp-move-section__add" disabled={disabled} aria-label={`Add ${name}`}
+        onClick={(e) => { e.stopPropagation(); onAdd(); }}>
+        ADD
+      </button>
+    </>
   );
 }
 
@@ -655,11 +773,12 @@ function SubSelectionDropdown({ options, selection, onChange }: {
   );
 }
 
-function MeritRow({ merit, selected, disabled, onToggle, subOptions, selection, onSelectionChange, storedXP, xpAvailable }: {
+function MeritRow({ merit, selected, disabled, onToggle, onBuy, subOptions, selection, onSelectionChange, storedXP, xpAvailable }: {
   merit: Merit;
   selected: boolean;
   disabled: boolean;
   onToggle: (chosenXP?: string) => void;
+  onBuy?: (chosenXP?: string) => void;
   subOptions?: string[] | null;
   selection?: string;
   onSelectionChange?: (val: string) => void;
@@ -671,13 +790,17 @@ function MeritRow({ merit, selected, disabled, onToggle, subOptions, selection, 
   const chosenXP = useSignal(range ? range[0] : 0);
 
   const displayCost = selected && storedXP ? parseXPValue(storedXP) : null;
-  const cantAfford = !selected && !!range && xpAvailable != null && chosenXP.value > xpAvailable;
+  const price = range ? chosenXP.value : parseXPValue(merit.xpCost);
+  const cantAfford = !selected && xpAvailable != null && price > xpAvailable;
+  const chosen = range ? String(chosenXP.value) : undefined;
+  const toggle = () => { expanded.value = !expanded.value; };
 
   return (
     <div class={`vamp-adv-extra-row ${selected ? 'vamp-adv-extra-row--selected' : ''}`}>
-      <div class="vamp-adv-extra-row__header" onClick={() => { expanded.value = !expanded.value; }}>
+      <div class="vamp-adv-extra-row__header" onClick={toggle}>
         <span class={`vamp-disc__bat vamp-disc__bat--sm ${expanded.value ? 'vamp-disc__bat--open' : ''}`} />
-        <span class="vamp-adv-extra-row__name">
+        <span class="vamp-adv-extra-row__name" role="button" tabIndex={0} aria-expanded={expanded.value}
+          onKeyDown={onActivateKey(toggle)}>
           {merit.name}
           {selected && selection && <span class="vamp-adv-extra-row__selection"> ({selection})</span>}
         </span>
@@ -697,13 +820,18 @@ function MeritRow({ merit, selected, disabled, onToggle, subOptions, selection, 
         ) : (
           <span class="vamp-adv-extra-row__cost">{displayCost ?? merit.xpCost} XP</span>
         )}
-        <button
-          class={`vamp-btn vamp-btn--sm ${selected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
-          disabled={(disabled || cantAfford) && !selected}
-          onClick={(e) => { e.stopPropagation(); onToggle(range ? String(chosenXP.value) : undefined); }}
-        >
-          {selected ? 'Drop' : 'Take'}
-        </button>
+        {onBuy && !selected ? (
+          <XPPickButtons name={merit.name} xp={price} disabled={disabled} cantAfford={cantAfford}
+            onXP={() => onBuy(chosen)} onAdd={() => onToggle(chosen)} />
+        ) : (
+          <button
+            class={`vamp-btn vamp-btn--sm ${selected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
+            disabled={(disabled || cantAfford) && !selected}
+            onClick={(e) => { e.stopPropagation(); onToggle(chosen); }}
+          >
+            {selected ? 'Drop' : 'Take'}
+          </button>
+        )}
       </div>
       {selected && subOptions && subOptions.length > 0 && onSelectionChange && (
         <SubSelectionDropdown options={subOptions} selection={selection} onChange={onSelectionChange} />
@@ -722,11 +850,12 @@ function MeritRow({ merit, selected, disabled, onToggle, subOptions, selection, 
   );
 }
 
-function FlawRow({ flaw, selected, disabled, onToggle, subOptions, selection, onSelectionChange, storedXP }: {
+function FlawRow({ flaw, selected, disabled, onToggle, onTakeForXP, subOptions, selection, onSelectionChange, storedXP }: {
   flaw: Flaw;
   selected: boolean;
   disabled: boolean;
   onToggle: (chosenXP?: string) => void;
+  onTakeForXP?: (chosenXP?: string) => void;
   subOptions?: string[] | null;
   selection?: string;
   onSelectionChange?: (val: string) => void;
@@ -737,12 +866,15 @@ function FlawRow({ flaw, selected, disabled, onToggle, subOptions, selection, on
   const chosenXP = useSignal(range ? range[0] : 0);
 
   const displayGain = selected && storedXP ? parseXPValue(storedXP) : null;
+  const chosen = range ? String(chosenXP.value) : undefined;
+  const toggle = () => { expanded.value = !expanded.value; };
 
   return (
     <div class={`vamp-adv-extra-row ${selected ? 'vamp-adv-extra-row--selected' : ''}`}>
-      <div class="vamp-adv-extra-row__header" onClick={() => { expanded.value = !expanded.value; }}>
+      <div class="vamp-adv-extra-row__header" onClick={toggle}>
         <span class={`vamp-disc__bat vamp-disc__bat--sm ${expanded.value ? 'vamp-disc__bat--open' : ''}`} />
-        <span class="vamp-adv-extra-row__name">
+        <span class="vamp-adv-extra-row__name" role="button" tabIndex={0} aria-expanded={expanded.value}
+          onKeyDown={onActivateKey(toggle)}>
           {flaw.name}
           {selected && selection && <span class="vamp-adv-extra-row__selection"> ({selection})</span>}
         </span>
@@ -764,13 +896,18 @@ function FlawRow({ flaw, selected, disabled, onToggle, subOptions, selection, on
             +{displayGain != null ? displayGain : flaw.xpGain} XP
           </span>
         )}
-        <button
-          class={`vamp-btn vamp-btn--sm ${selected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
-          disabled={disabled && !selected}
-          onClick={(e) => { e.stopPropagation(); onToggle(range ? String(chosenXP.value) : undefined); }}
-        >
-          {selected ? 'Drop' : 'Take'}
-        </button>
+        {onTakeForXP && !selected ? (
+          <XPPickButtons name={flaw.name} xp={range ? chosenXP.value : parseXPValue(flaw.xpGain)} gain disabled={disabled}
+            onXP={() => onTakeForXP(chosen)} onAdd={() => onToggle(chosen)} />
+        ) : (
+          <button
+            class={`vamp-btn vamp-btn--sm ${selected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
+            disabled={disabled && !selected}
+            onClick={(e) => { e.stopPropagation(); onToggle(chosen); }}
+          >
+            {selected ? 'Drop' : 'Take'}
+          </button>
+        )}
       </div>
       {selected && subOptions && subOptions.length > 0 && onSelectionChange && (
         <SubSelectionDropdown options={subOptions} selection={selection} onChange={onSelectionChange} />

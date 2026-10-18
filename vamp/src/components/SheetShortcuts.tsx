@@ -9,6 +9,14 @@ import { cycleTheme } from '../state/themeCycle';
 import { settingsOpen, settingsTab } from '../state/settings';
 import { staked } from './SceneTools';
 
+/* The printed letter when the layout is Latin (so AZERTY/Dvorak keep their labels), else the
+   physical key, so Hebrew or Cyrillic layouts still reach the shortcuts. */
+export function shortcutLetter(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  const key = e.key.toLowerCase();
+  if (/^[a-z]$/.test(key)) return key;
+  return e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : key;
+}
+
 /* Sheet-scoped keyboard shortcuts (owner sheet only). Suppressed while typing, in a modal,
    or during the guide. Text size/font keys (−/+/0/f) stay with TextRocker. */
 export function SheetShortcuts() {
@@ -35,7 +43,7 @@ export function SheetShortcuts() {
       }
       if (e.shiftKey) return;
 
-      switch (e.key.toLowerCase()) {
+      switch (shortcutLetter(e)) {
         case 'i': switchContentTab('possessions'); break; /* unlisted: I = inventory */
         case 'c': switchTab('coterie'); break;
         case 'v': switchTab('character'); break;

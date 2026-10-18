@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* Stub the persistence + character + stState chain so recordRoll is tested in isolation (no Firebase). */
 const mocks = vi.hoisted(() => ({
-  appendCoterieRoll: vi.fn(),
+  appendCoterieRoll: vi.fn(async (_entry: Record<string, unknown>) => true),
   activeCoterie: { value: null as string | null },
   activeCharacterId: { value: null as string | null },
   character: { value: { name: 'Vi' } },
@@ -18,7 +18,7 @@ vi.mock('../state/persistence', () => ({
 vi.mock('../state/character', () => ({ character: mocks.character }));
 vi.mock('../state/stState', () => ({ stDashboardActive: mocks.stDashboardActive, stState: mocks.stState }));
 
-import { recordRoll, rollLog } from '../dice/rollLog';
+import { recordRoll, rollLog, unsharedRolls } from '../dice/rollLog';
 
 function input(over: Record<string, unknown> = {}) {
   return {
@@ -35,6 +35,7 @@ describe('recordRoll', () => {
     mocks.stDashboardActive.value = false;
     mocks.stState.value = { stRollMode: 'public' };
     mocks.appendCoterieRoll.mockClear();
+    unsharedRolls.value = [];
   });
 
   it('prepends newest-first', () => {
@@ -61,6 +62,14 @@ describe('recordRoll', () => {
     recordRoll(input());
     expect(mocks.appendCoterieRoll).toHaveBeenCalledOnce();
     expect(rollLog.value).toHaveLength(0);
+  });
+
+  it('keeps an own roll the Coterie write dropped', async () => {
+    mocks.activeCoterie.value = '77SZB';
+    mocks.appendCoterieRoll.mockResolvedValueOnce(false);
+    recordRoll(input());
+    await vi.waitFor(() => expect(unsharedRolls.value).toHaveLength(1));
+    expect(unsharedRolls.value[0]).toMatchObject({ coterieId: '77SZB', entry: { who: 'Vi', total: 13 } });
   });
 });
 

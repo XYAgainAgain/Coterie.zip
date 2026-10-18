@@ -1,4 +1,5 @@
 import { useSignal } from '@preact/signals';
+import { useRef } from 'preact/hooks';
 import { addClock } from '../state/character';
 
 type Step = 'idle' | 'pick-size' | 'details';
@@ -9,9 +10,11 @@ export function NewClockWidget() {
   const segments = useSignal<Segments>(4);
   const name = useSignal('');
   const condition = useSignal('');
+  const sizeFocused = useRef(false);
 
   function reset() {
     step.value = 'idle';
+    sizeFocused.current = false;
     name.value = '';
     condition.value = '';
   }
@@ -29,6 +32,7 @@ export function NewClockWidget() {
   }
 
   function handleKeyDown(e: KeyboardEvent) {
+    if (e.isComposing) return;
     if (e.key === 'Enter') create();
     if (e.key === 'Escape') reset();
   }
@@ -44,13 +48,14 @@ export function NewClockWidget() {
 
   if (step.value === 'pick-size') {
     return (
-      <div class="vamp-clock-new vamp-clock-new--active">
+      <div class="vamp-clock-new vamp-clock-new--active" onKeyDown={(e) => { if (e.key === 'Escape') reset(); }}>
         <span class="vamp-clock-new__prompt">Segments</span>
         <div class="vamp-clock-new__sizes">
-          {([4, 6, 8] as Segments[]).map(s => (
+          {([4, 6, 8] as Segments[]).map((s, i) => (
             <button
               key={s}
               class="vamp-clock-new__size-btn"
+              ref={i === 0 ? (el) => { if (el && !sizeFocused.current) { sizeFocused.current = true; el.focus(); } } : undefined}
               onClick={() => pickSize(s)}
             >
               {s}
@@ -68,6 +73,8 @@ export function NewClockWidget() {
         class="vamp-clock-new__input"
         type="text"
         placeholder="Clock name"
+        aria-label="Clock name"
+        maxLength={40}
         value={name.value}
         onInput={(e) => { name.value = (e.target as HTMLInputElement).value; }}
         onKeyDown={handleKeyDown}
@@ -77,12 +84,14 @@ export function NewClockWidget() {
         class="vamp-clock-new__input vamp-clock-new__input--small"
         type="text"
         placeholder="Condition (optional)"
+        aria-label="Condition (optional)"
+        maxLength={60}
         value={condition.value}
         onInput={(e) => { condition.value = (e.target as HTMLInputElement).value; }}
         onKeyDown={handleKeyDown}
       />
       <div class="vamp-clock-new__actions">
-        <button class="vamp-clock-new__create" onClick={create}>Create</button>
+        <button class="vamp-clock-new__create" onClick={create} disabled={!name.value.trim()}>Create</button>
         <button class="vamp-clock-new__cancel" onClick={reset}>cancel</button>
       </div>
     </div>

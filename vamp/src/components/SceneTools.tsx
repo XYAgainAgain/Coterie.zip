@@ -1,10 +1,11 @@
 import { signal, useSignal, effect } from '@preact/signals';
 import { useRef, useEffect } from 'preact/hooks';
 import { character, updateCharacter, newNight, newSession, newScene } from '../state/character';
-import { activeCoterie, activeCharacterId, setMyInitiative } from '../state/persistence';
+import { activeCoterie, activeCharacterId, setMyInitiative, onLeaveFlush } from '../state/persistence';
 import { coterieState } from '../state/coterie';
 import { debounce } from '../utils/debounce';
 import { vampConfirm } from '../state/dialog';
+import { useDisarm } from '../utils/useDisarm';
 
 export const staked = signal(false);
 
@@ -27,6 +28,12 @@ function commitInitiativeValue(val: string): void {
   }
 }
 
+function activateOnKey(e: KeyboardEvent, fn: () => void): void {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  fn();
+}
+
 export function SceneTools() {
   const char = character.value;
   /* Coterie members read/write Initiative through their member entry; solo play stays local. */
@@ -44,6 +51,8 @@ export function SceneTools() {
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const initSaved = useRef(initStr);
   const notesSaved = useRef(char.combatNotes);
+  const sessionArmed = useSignal(false);
+  useDisarm(sessionArmed);
 
   const debouncedInit = useRef(
     debounce((val: string) => {
@@ -59,7 +68,12 @@ export function SceneTools() {
     }, 3000)
   ).current;
 
-  useEffect(() => () => { debouncedInit.cancel(); debouncedNotes.cancel(); }, []);
+  /* Leaving the sheet mid-edit fires no reliable blur, so pending text saves on the way out */
+  useEffect(() => {
+    const flushAll = () => { debouncedInit.flush(); debouncedNotes.flush(); };
+    const off = onLeaveFlush(flushAll);
+    return () => { off(); flushAll(); };
+  }, []);
 
   /* The signal is module-level, so a character switch or leaving the sheet must clear it */
   const charId = activeCharacterId.value;
@@ -121,6 +135,13 @@ export function SceneTools() {
     notesDraft.value = '';
   }
 
+  /* Two clicks, since a new session wipes the XP triggers and rewrites the Notebook help note */
+  function handleNewSession() {
+    if (!sessionArmed.value) { sessionArmed.value = true; return; }
+    sessionArmed.value = false;
+    newSession();
+  }
+
   /* Feeding clears all Superficial Harm on waking. */
   async function handleNewNight() {
     const fed = await vampConfirm(
@@ -145,6 +166,7 @@ export function SceneTools() {
             class="vamp-scene-init__input"
             type="text"
             maxLength={2}
+            aria-label="Initiative"
             value={initDraft.value}
             onBlur={commitInit}
             onKeyDown={(e) => {
@@ -162,6 +184,10 @@ export function SceneTools() {
           <span
             class={`vamp-scene-init__display ${!initStr ? 'vamp-scene-init__display--empty' : ''}`}
             onDblClick={startInitEdit}
+            onKeyDown={(e) => activateOnKey(e, startInitEdit)}
+            role="button"
+            tabIndex={0}
+            aria-label={initStr ? `Initiative ${initStr}, edit` : 'Set initiative'}
             title="Double-click to set initiative"
           >
             {initStr || '--'}
@@ -194,6 +220,7 @@ export function SceneTools() {
             class="vamp-scene-notes__input"
             value={notesDraft.value}
             placeholder="Combat notes..."
+            aria-label="Combat notes"
             onInput={(e) => {
               const text = (e.target as HTMLTextAreaElement).value;
               notesDraft.value = text;
@@ -208,6 +235,9 @@ export function SceneTools() {
           <div
             class={`vamp-scene-notes__display ${!char.combatNotes ? 'vamp-scene-notes__display--empty' : ''}`}
             onDblClick={startNotesEdit}
+            onKeyDown={(e) => activateOnKey(e, startNotesEdit)}
+            role="button"
+            tabIndex={0}
             title="Double-click to edit"
           >
             {char.combatNotes
@@ -224,7 +254,15 @@ export function SceneTools() {
       <div class="vamp-scene-divider" />
 
       <div class="vamp-scene-tools__buttons">
-        <button class="vamp-scene-btn" onClick={newSession}>New Session</button>
+        <button
+          class={`vamp-scene-btn ${sessionArmed.value ? 'vamp-scene-btn--confirm' : ''}`}
+          onClick={handleNewSession}
+          onBlur={() => { sessionArmed.value = false; }}
+          aria-label={sessionArmed.value ? 'Confirm new session: clears XP triggers' : 'New Session'}
+          title={sessionArmed.value ? 'Click again to start a new session' : 'Clears XP triggers and resets the Notebook help note'}
+        >
+          {sessionArmed.value ? 'Sure?' : 'New Session'}
+        </button>
         <button class="vamp-scene-btn" onClick={handleNewNight}>New Night</button>
         <button class="vamp-scene-btn" onClick={handleNewScene}>New Scene</button>
       </div>

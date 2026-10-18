@@ -6,8 +6,9 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 function openDB(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise((resolve, reject) => {
+  const promise: Promise<IDBDatabase> = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const forget = () => { if (dbPromise === promise) dbPromise = null; };
 
     req.onupgradeneeded = () => {
       try {
@@ -27,9 +28,17 @@ function openDB(): Promise<IDBDatabase> {
       }
     };
 
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      /* Yield to a newer tab's upgrade, and drop a dead connection so the next call reopens */
+      db.onversionchange = () => { db.close(); forget(); };
+      db.onclose = forget;
+      resolve(db);
+    };
     req.onblocked = () => {
       dbPromise = null;
+      /* The request stays alive and may still succeed later; close that orphan connection */
+      req.onsuccess = () => req.result.close();
       reject(new Error('Database upgrade blocked — close other Vamp tabs and reload'));
     };
     req.onerror = () => {
@@ -38,7 +47,8 @@ function openDB(): Promise<IDBDatabase> {
     };
   });
 
-  return dbPromise;
+  dbPromise = promise;
+  return promise;
 }
 
 type StoreName = 'characters' | 'prefs' | 'gamedata';

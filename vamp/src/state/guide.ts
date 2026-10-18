@@ -4,10 +4,11 @@ import {
   type CreationStep,
   CREATION_STEPS, STEP_ZONE, STEP_LABELS, STEP_MESSAGES, STEP_WARNINGS,
   creationMode, creationStep, namePromptAnswered, stepComplete,
-  currentStepWarning, stepIrrelevant,
+  currentStepWarning, stepIrrelevant, goToStep,
 } from './creation';
 import { TOUR_STEPS } from './tour';
 import { splitMode, type RPanelTab, type ContentTab } from './panel';
+import { activeCharacterId } from './persistence';
 
 export type GuidePhase = 'creation' | 'tour';
 
@@ -78,7 +79,12 @@ export const isTourPhase = computed(() =>
   currentGuideStep.value.phase === 'tour',
 );
 
+/* The character the running guide belongs to; a reload of that same sheet must not rewind it */
+let guideOwner: string | null = null;
+
 export function startGuide() {
+  if (guideActive.value && guideOwner !== null && guideOwner === activeCharacterId.value) return;
+  guideOwner = activeCharacterId.value;
   guideActive.value = true;
   /* The guide drives pane A only and the spotlight unions every .guide-spotlight rect,
      so a second mounted pane would double-match targets. Split view sits out the tour. */
@@ -97,6 +103,7 @@ export function startGuide() {
 }
 
 export function resumeGuideForTour() {
+  guideOwner = activeCharacterId.value;
   guideActive.value = true;
   splitMode.value = 'off';
   const tourStart = ALL_GUIDE_STEPS.findIndex(s => s.phase === 'tour');
@@ -124,6 +131,19 @@ export function nextGuideStep() {
     return;
   }
   landOnStep(idx);
+}
+
+/* Progress-dot jump: moves the guide index too, or the card and spotlight lag behind the sheet */
+export function jumpToCreationStep(target: CreationStep) {
+  let ci = CREATION_STEPS.indexOf(target);
+  while (ci < CREATION_STEPS.length - 1 && stepIrrelevant(CREATION_STEPS[ci])) ci++;
+  const step = CREATION_STEPS[ci];
+  if (!guideActive.value) {
+    goToStep(step);
+    return;
+  }
+  const idx = ALL_GUIDE_STEPS.findIndex(s => s.creationStep === step);
+  if (idx >= 0) landOnStep(idx);
 }
 
 export function prevGuideStep() {

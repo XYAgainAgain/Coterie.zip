@@ -10,8 +10,9 @@ import type { RollMode } from '../dice/types';
 import { theme, setDeviceTheme, type Theme } from '../state/theme';
 import { sweepThemes } from '../state/themeSweep';
 import { character, setCustomTheme, patchCustomTheme } from '../state/character';
+import { customThemeActive, setCustomThemeActive } from '../themes/customThemeLifecycle';
 import {
-  customThemeActive, normalizeHex, autoAccentB, randomContrastHex, randomAccent,
+  normalizeHex, autoAccentB, randomContrastHex, randomAccent,
   DICE_FONTS, DEFAULT_DICE_FONT, DEFAULT_DICE_METALNESS, BASE_DEFAULT_ACCENT,
   type CustomTheme, type ThemeBase, type EyeAnim,
 } from '../themes/customTheme';
@@ -22,6 +23,7 @@ import { showToast, forceToast } from '../state/toasts';
 import { enterCreationMode } from '../state/creation';
 import { ColorPicker } from './ColorPicker';
 import { ShortcutList } from './ShortcutList';
+import { useDisarm } from '../utils/useDisarm';
 
 const SETTINGS_TABS = [
   { id: 'theme', label: 'Theme' },
@@ -62,6 +64,22 @@ const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)
 
 export function SettingsDrawer() {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  const tablistRef = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
+
+  /* Opening moves focus onto the active tab; closing hands it back to the gear only when the
+     unmounted drawer stranded it on body, so focus elsewhere on the page is never stolen. */
+  useEffect(() => {
+    const open = settingsOpen.value;
+    if (open && !wasOpen.current) {
+      tablistRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    } else if (!open && wasOpen.current) {
+      const el = document.activeElement;
+      if (!el || el === document.body) gearRef.current?.focus();
+    }
+    wasOpen.current = open;
+  }, [settingsOpen.value]);
 
   /* Persistent drawer, stays open until intentionally closed (gear, close button, Escape).
      Escape is stopped from leaking into the sheet's editable-field cancel handlers. */
@@ -81,9 +99,23 @@ export function SettingsDrawer() {
 
   const activeIdx = SETTINGS_TABS.findIndex(t => t.id === settingsTab.value);
 
+  function onTabKeyDown(e: KeyboardEvent) {
+    const n = SETTINGS_TABS.length;
+    let idx: number;
+    if (e.key === 'ArrowRight') idx = (activeIdx + 1) % n;
+    else if (e.key === 'ArrowLeft') idx = (activeIdx - 1 + n) % n;
+    else if (e.key === 'Home') idx = 0;
+    else if (e.key === 'End') idx = n - 1;
+    else return;
+    e.preventDefault();
+    settingsTab.value = SETTINGS_TABS[idx].id;
+    tablistRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[idx]?.focus();
+  }
+
   return (
     <div class="vamp-settings-wrap" ref={wrapRef}>
       <button
+        ref={gearRef}
         class={`vamp-settings-gear ${settingsOpen.value ? 'vamp-settings-gear--active' : ''}`}
         onClick={() => { settingsOpen.value = !settingsOpen.value; }}
         aria-label="Settings"
@@ -99,13 +131,16 @@ export function SettingsDrawer() {
           aria-label="Settings"
           style={`--tab-active-idx: ${activeIdx}; --tab-count: ${SETTINGS_TABS.length}`}
         >
-          <div class="vamp-settings__tabs" role="tablist">
+          <div class="vamp-settings__tabs" role="tablist" ref={tablistRef} onKeyDown={onTabKeyDown}>
             {SETTINGS_TABS.map(tab => (
               <button
                 key={tab.id}
                 class={`vamp-settings__tab ${settingsTab.value === tab.id ? 'vamp-settings__tab--active' : ''}`}
+                id={`vamp-settings-tab-${tab.id}`}
                 role="tab"
                 aria-selected={settingsTab.value === tab.id}
+                aria-controls="vamp-settings-panel"
+                tabIndex={settingsTab.value === tab.id ? 0 : -1}
                 onClick={() => { settingsTab.value = tab.id; }}
               >
                 {tab.label}
@@ -113,7 +148,12 @@ export function SettingsDrawer() {
             ))}
           </div>
 
-          <div class="vamp-settings__body">
+          <div
+            class="vamp-settings__body"
+            id="vamp-settings-panel"
+            role="tabpanel"
+            aria-labelledby={`vamp-settings-tab-${settingsTab.value}`}
+          >
             {settingsTab.value === 'theme' && <ThemeTab />}
             {settingsTab.value === 'dice' && <DiceTab />}
             {settingsTab.value === 'keys' && <ShortcutList />}
@@ -174,14 +214,14 @@ function ThemeTab() {
       else setDeviceTheme(id);
       return;
     }
-    customThemeActive.value = false;
+    setCustomThemeActive(false);
     setDeviceTheme(id);
   }
 
   function activateCustom() {
     const base = theme.value as ThemeBase;
     const seed: CustomTheme = {
-      base, accent: BASE_DEFAULT_ACCENT[base], eyeAnim: 'heartbeat',
+      base, accent: BASE_DEFAULT_ACCENT[base], accent2: null, eyeAnim: 'heartbeat', active: true,
       diceFont: DEFAULT_DICE_FONT, diceMetalness: DEFAULT_DICE_METALNESS,
     };
     if (stMode) {
@@ -190,13 +230,13 @@ function ThemeTab() {
     } else {
       if (!character.value.customTheme) setCustomTheme(seed);
       sweepThemes();
-      customThemeActive.value = true;
+      setCustomThemeActive(true);
     }
   }
 
   function clearCustom() {
     if (stMode) { setStTheme(null); }
-    else { customThemeActive.value = false; setCustomTheme(null); }
+    else setCustomTheme(null);
   }
 
   const onPatch = stMode ? patchStTheme : patchCustomTheme;
@@ -240,6 +280,8 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
   const hexDraft = useSignal(ct.accent);
   const hexFocused = useRef(false);
   const pickerTarget = useSignal<'accent' | 'accent2'>('accent');
+  const clearArmed = useSignal(false);
+  useDisarm(clearArmed);
 
   /* Sync the text field when the accent changes from elsewhere (OS picker, cross-device
      sync), but never while the user is mid-edit. hasFocused-ref pattern, not activeElement. */
@@ -267,8 +309,10 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
 
   function commitHex2() {
     const normalized = normalizeHex(hex2Draft.value);
-    if (normalized) { onPatch({ accent2: normalized }); hex2Draft.value = normalized; }
-    else { hex2Draft.value = accent2Value; }
+    if (!normalized) { hex2Draft.value = accent2Value; return; }
+    hex2Draft.value = normalized;
+    /* An unchanged commit must not pin the auto-derived B, which re-derives from A until edited */
+    if (normalized !== accent2Value) onPatch({ accent2: normalized });
   }
   function randomizeAccent2() {
     const c = randomContrastHex(ct.accent);
@@ -279,7 +323,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
     const c = randomAccent();
     hexDraft.value = c;
     /* Clear accent 2 so it re-derives a fresh coordinated pair from the new accent 1. */
-    onPatch({ accent: c, accent2: undefined });
+    onPatch({ accent: c, accent2: null });
   }
   const dualOn = ct.accentB !== false;
 
@@ -287,8 +331,18 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
     <div class="vamp-settings__sub">
       <div class="vamp-settings__sub-head">
         <span>Custom Theme</span>
-        <button class="vamp-settings__clear" onClick={onClear}>
-          Clear
+        <button
+          class={`vamp-settings__clear ${clearArmed.value ? 'vamp-settings__clear--confirm' : ''}`}
+          onClick={() => {
+            if (!clearArmed.value) { clearArmed.value = true; return; }
+            clearArmed.value = false;
+            onClear();
+          }}
+          onBlur={() => { clearArmed.value = false; }}
+          aria-label={clearArmed.value ? 'Confirm clear custom theme' : 'Clear custom theme'}
+          title={clearArmed.value ? 'Click again to delete the custom theme' : undefined}
+        >
+          {clearArmed.value ? 'Sure?' : 'Clear'}
         </button>
       </div>
 
@@ -362,6 +416,9 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
           <button
             class={`vamp-settings__accent-toggle${dualOn ? '' : ' is-off'}`}
             type="button"
+            role="switch"
+            aria-checked={dualOn}
+            aria-label="Second accent"
             title={dualOn ? 'Disable second accent' : 'Enable second accent'}
             onClick={() => onPatch({ accentB: !dualOn })}
           />

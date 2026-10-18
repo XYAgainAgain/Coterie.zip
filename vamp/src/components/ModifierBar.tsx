@@ -261,6 +261,8 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
   const modStats = useSignal<StatName[]>([]);
 
   const isAdvDis = modType.value === 'advantage' || modType.value === 'disadvantage';
+  const holdsFull = holdCounters.value.length >= MAX_HOLD_COUNTERS;
+  const showsTarget = !isAdvDis && modType.value !== 'hold';
   // Only Forward/Ongoing are filtered per-stat by the roll engine, so that's where the gate applies.
   const supportsStatGate = modType.value === 'forward' || modType.value === 'ongoing';
 
@@ -271,11 +273,11 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
   }
 
   function handleCreate() {
-    if (!modSource.value.trim()) return;
+    if (!modSource.value.trim() || (modType.value === 'hold' && holdsFull)) return;
     addModifier({
       type: modType.value,
       value: isAdvDis ? 0 : modValue.value,
-      target: modTarget.value.trim() || null,
+      target: showsTarget ? modTarget.value.trim() || null : null,
       source: modSource.value.trim(),
       ...(modType.value === 'hold' && modSpendOn.value.trim()
         ? { spendOn: modSpendOn.value.trim() }
@@ -287,7 +289,8 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
 
   function handleKeyDown(e: KeyboardEvent) {
     if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') handleCreate();
-    if (e.key === 'Escape') onClose();
+    /* Close only the form; the popover's document-level Escape would close it too */
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
   }
 
   return (
@@ -297,6 +300,8 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
           <button
             key={t}
             class={`vamp-mod-popover-form__type ${modType.value === t ? 'vamp-mod-popover-form__type--active' : ''}`}
+            disabled={t === 'hold' && holdsFull}
+            title={t === 'hold' && holdsFull ? `Up to ${MAX_HOLD_COUNTERS} Hold counters` : undefined}
             onClick={() => { modType.value = t; modStats.value = []; if (t === 'hold' && modValue.value < 1) modValue.value = 1; }}
           >
             {t.charAt(0).toUpperCase() + t.slice(1)}
@@ -327,7 +332,7 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
             onInput={(e) => { modSource.value = (e.target as HTMLInputElement).value; }}
           />
         </div>
-        {!isAdvDis && modType.value !== 'hold' && (
+        {showsTarget && (
           <div class="vamp-mod-popover-form__field">
             <label>Applies to</label>
             <input
@@ -372,7 +377,7 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
         <button
           class="vamp-mod-popover-form__create"
           onClick={handleCreate}
-          disabled={!modSource.value.trim()}
+          disabled={!modSource.value.trim() || (modType.value === 'hold' && holdsFull)}
         >Add</button>
       </div>
     </div>

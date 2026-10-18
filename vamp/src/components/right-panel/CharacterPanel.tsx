@@ -3,9 +3,11 @@
 import { useRef, useEffect } from 'preact/hooks';
 import {
   currentPlaybook, currentPredatorType, currentAgeBracket, gameData, baaliGrantedBaneEntries,
-  predatorTypeChangePatch,
+  predatorTypeChangePatch, startingXPPool,
 } from '../../state/derived';
-import { character, updateCharacter, type GhoulPatron } from '../../state/character';
+import { character, updateCharacter, type CharacterState, type GhoulPatron } from '../../state/character';
+import { refundWiped, wipedByPlaybookChange, isStatBuy, undoAllPurchases, ageChangeBlocker } from '../../state/purchases';
+import { showToast } from '../../state/toasts';
 import { editMode, viewingOtherSheet } from '../../state/ui';
 import { creationMode, creationStep } from '../../state/creation';
 import { BLANK_CHARACTER } from '../../state/persistence';
@@ -47,7 +49,7 @@ function CustomStatAllocator() {
     if (stat) {
       newStats[stat as StatName] = CUSTOM_SPREAD[slotIndex];
     }
-    updateCharacter({ stats: newStats });
+    updateCharacter({ stats: newStats, ...refundWiped(character.value, p => p.type === 'stat' && (p.stat === prev || p.stat === stat)) });
   }
 
   return (
@@ -75,14 +77,20 @@ function CustomStatAllocator() {
   );
 }
 
-/* Everything an Age Bracket pick cascades into: BP, starting XP, and Humanity */
-function ageBracketPatch(bracket: { name: string; startingBloodPotency: number; startingHumanity: string }) {
+/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool, which
+   undoes every buy since its XP goes back in */
+function ageBracketPatch(
+  char: CharacterState,
+  bracket: { name: string; startingBloodPotency: number; startingHumanity: string },
+): Partial<CharacterState> {
   const h = bracket.startingHumanity.split(/[^0-9]+/).map(Number).filter(n => !isNaN(n));
   const bp = bracket.startingBloodPotency;
+  const undone = { ...char, ...undoAllPurchases(char), bp };
   return {
+    ...undoAllPurchases(char),
     ageBracket: bracket.name,
     bp,
-    xp: Math.min(10, Math.max(1, bp) * 2),
+    xp: startingXPPool(undone),
     humanity: h.length > 0 ? Math.max(...h) : 7,
   };
 }
@@ -109,7 +117,7 @@ function PlaybookDropdown() {
         const semimortal = SEMIMORTAL_PLAYBOOKS.has(val)
           ? data.ageBrackets.find(b => b.name === 'Semimortal')
           : undefined;
-        updateCharacter({
+        const reset: Partial<CharacterState> = {
           playbook: val,
           archetypeName: '',
           stats: { ...BLANK_CHARACTER.stats },
@@ -118,13 +126,22 @@ function PlaybookDropdown() {
           startingDisciplines: [],
           knownPowers: [],
           knownProjectPowers: [],
+          ...refundWiped(character.value, wipedByPlaybookChange),
           xpTriggers: [],
           merits: [],
           flaws: [],
           folkloricBanes: val === 'Baali' ? baaliGrantedBaneEntries() : [],
           baneChoice: 'standard',
-          ...(semimortal ? ageBracketPatch(semimortal)
-            : char.ageBracket === 'Semimortal' ? { ageBracket: '' } : {}),
+          ghoulPatron: val === 'Ghoul' ? char.ghoulPatron : null,
+        };
+        const next = { ...character.value, ...reset };
+        updateCharacter({
+          ...reset,
+          ...(semimortal ? ageBracketPatch(next, semimortal)
+            : char.ageBracket === 'Semimortal' ? {
+              ...undoAllPurchases(next),
+              ageBracket: '', bp: BLANK_CHARACTER.bp, xp: BLANK_CHARACTER.xp, humanity: BLANK_CHARACTER.humanity,
+            } : {}),
         });
       }}
     >
@@ -231,6 +248,11 @@ function PlaybookSection({ creating, focused }: { creating: boolean; focused: bo
     detailsRef.current.open = focused;
   }, [focused, creating]);
 
+  function selectCustom() {
+    if (character.value.archetypeName === 'Custom') return;
+    updateCharacter({ archetypeName: 'Custom', stats: { Blood: NaN, Shadow: NaN, Resolve: NaN, Demeanor: NaN, Wits: NaN }, ...refundWiped(character.value, isStatBuy) });
+  }
+
   const sectionTitle = creating ? <PlaybookDropdown /> : pb?.name;
   const showContent = creating || !!pb;
   if (!showContent) return null;
@@ -270,13 +292,16 @@ function PlaybookSection({ creating, focused }: { creating: boolean; focused: bo
                   {pb.archetypes.map(arch => {
                     const stats = parseStatString(arch.stats);
                     const isActive = char.archetypeName === arch.name;
+                    const select = () => updateCharacter({ archetypeName: arch.name, stats: parseStatString(arch.stats) as Record<StatName, number>, ...refundWiped(character.value, isStatBuy) });
                     return (
                       <div
                         class={`vamp-archetype ${creating ? 'vamp-archetype--selectable' : ''} ${isActive ? 'vamp-archetype--active' : ''}`}
                         key={arch.name}
-                        onClick={creating ? () => updateCharacter({ archetypeName: arch.name, stats: parseStatString(arch.stats) as Record<StatName, number> }) : undefined}
+                        onClick={creating ? select : undefined}
                       >
-                        {creating && <input type="radio" name="archetype" checked={isActive} readOnly class="vamp-archetype__radio" />}
+                        {/* Live radio for keyboard selection; its click stops so the card doesn't apply it twice */}
+                        {creating && <input type="radio" name="archetype" checked={isActive} aria-label={arch.name}
+                          onClick={(e) => e.stopPropagation()} onChange={select} class="vamp-archetype__radio" />}
                         <div class="vamp-archetype__name">{arch.name}</div>
                         <div class="vamp-archetype__tagline">{arch.tagline}</div>
                         <div class="vamp-archetype__stats">
@@ -292,9 +317,10 @@ function PlaybookSection({ creating, focused }: { creating: boolean; focused: bo
             )}
             <div
               class={`vamp-archetype ${creating ? 'vamp-archetype--selectable' : ''} ${char.archetypeName === 'Custom' ? 'vamp-archetype--active' : ''}`}
-              onClick={creating && char.archetypeName !== 'Custom' ? () => updateCharacter({ archetypeName: 'Custom', stats: { Blood: NaN, Shadow: NaN, Resolve: NaN, Demeanor: NaN, Wits: NaN } }) : undefined}
+              onClick={creating && char.archetypeName !== 'Custom' ? selectCustom : undefined}
             >
-              {creating && <input type="radio" name="archetype" checked={char.archetypeName === 'Custom'} readOnly class="vamp-archetype__radio" />}
+              {creating && <input type="radio" name="archetype" checked={char.archetypeName === 'Custom'} aria-label="Custom Archetype"
+                onClick={(e) => e.stopPropagation()} onChange={selectCustom} class="vamp-archetype__radio" />}
               {char.archetypeName === 'Custom' && !viewingOtherSheet.value && (creating || editMode.value) ? (
                 <>
                   <EditableTextField
@@ -358,8 +384,18 @@ function AgeBracketSection({ creating, focused }: { creating: boolean; focused: 
       onChange={(e) => {
         const val = (e.target as HTMLSelectElement).value;
         const bracket = data?.ageBrackets.find(b => b.name === val);
-        if (!bracket || bracket.name === char.ageBracket) return;
-        updateCharacter({ ...ageBracketPatch(bracket), ...predatorTypeChangePatch('') });
+        const cur = character.value;
+        if (!bracket || bracket.name === cur.ageBracket) return;
+        /* Age last: its fresh XP pool and cleared ledgers must override the Predator Type refund */
+        const ptPatch = predatorTypeChangePatch('');
+        const patch = { ...ptPatch, ...ageBracketPatch({ ...cur, ...ptPatch }, bracket) };
+        const blocker = ageChangeBlocker({ ...cur, ...patch }, data);
+        if (blocker) {
+          showToast(blocker, 'warning');
+          (e.target as HTMLSelectElement).value = cur.ageBracket;
+          return;
+        }
+        updateCharacter(patch);
       }}
     >
       <option value="">Choose Age</option>

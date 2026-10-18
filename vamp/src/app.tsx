@@ -35,7 +35,10 @@ try {
   redirectPath = sessionStorage.getItem('vamp-redirect');
   if (redirectPath) sessionStorage.removeItem('vamp-redirect');
 } catch {}
-if (redirectPath) history.replaceState(null, '', redirectPath);
+/* A stale or cross-origin stash makes replaceState throw SecurityError at import time */
+if (redirectPath) {
+  try { history.replaceState(null, '', redirectPath); } catch {}
+}
 
 initCustomThemeLifecycle();
 

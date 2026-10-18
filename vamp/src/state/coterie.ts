@@ -105,9 +105,14 @@ export function setHavenPicks(havenPositives: string[], havenNegatives: string[]
   markCoterieDirty('havenPositives', 'havenNegatives');
 }
 
+export const COTERIE_STAT_MIN = -3;
+export const COTERIE_STAT_MAX = 3;
+
 export function adjustCoterieStat(stat: CoterieStatName, delta: number) {
   const current = coterieState.value.stats[stat] ?? 0;
-  const next = Math.max(-3, Math.min(3, current + delta));
+  const next = Math.max(COTERIE_STAT_MIN, Math.min(COTERIE_STAT_MAX, current + delta));
+  /* A clamped no-op mustn't dirty the field and trigger a redundant save */
+  if (next === current) return;
   coterieState.value = {
     ...coterieState.value,
     stats: { ...coterieState.value.stats, [stat]: next },

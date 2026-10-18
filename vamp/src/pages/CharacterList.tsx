@@ -84,11 +84,7 @@ export function CharacterList() {
       )}
 
       {list.map(c => (
-        <div
-          class="vamp-character-list__card"
-          key={c.id}
-          onClick={() => route(`/vamp/${c.id}`)}
-        >
+        <div class="vamp-character-list__card" key={c.id} onClick={() => route(`/vamp/${c.id}`)}>
           <button
             class="vamp-character-list__delete"
             onClick={(e) => {
@@ -114,7 +110,18 @@ export function CharacterList() {
             />
           )}
           <div>
-            <div class="vamp-character-list__name">{c.name || 'Unnamed'}</div>
+            {/* The link is the name, not the card, since the card also holds the delete button */}
+            <div
+              class="vamp-character-list__name"
+              role="link"
+              tabIndex={0}
+              aria-label={[c.name || 'Unnamed', c.playbook, c.ageBracket].filter(Boolean).join(', ')}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                route(`/vamp/${c.id}`);
+              }}
+            >{c.name || 'Unnamed'}</div>
             <div class="vamp-character-list__playbook">
               {[c.playbook, c.ageBracket].filter(Boolean).join(' · ')}
             </div>
@@ -123,7 +130,17 @@ export function CharacterList() {
       ))}
 
       {list.length < maxCharacters() && (
-        <div class="vamp-character-list__new" onClick={handleCreate}>
+        <div
+          class="vamp-character-list__new"
+          role="button"
+          tabIndex={0}
+          onClick={handleCreate}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            handleCreate();
+          }}
+        >
           + New Character
         </div>
       )}

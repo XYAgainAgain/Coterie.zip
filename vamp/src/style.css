@@ -1022,8 +1022,6 @@ a:hover {
   grid-area: 1 / 1;
 }
 
-/* Keyframe (not transition) so the fade fires on mount: the outgoing img is
-   only rendered during a transition, so it never gets a 1->0 change to animate. */
 .vamp-identity__portrait-img--outgoing {
   animation: vamp-portrait-fade-out 1s ease forwards;
 }
@@ -3123,6 +3121,13 @@ a:hover {
   border-color: var(--v-accent);
 }
 
+.vamp-scene-btn--confirm,
+.vamp-scene-btn--confirm:hover {
+  background: var(--v-danger);
+  border-color: var(--v-danger);
+  color: #fff;
+}
+
 /* Vertical stake toggle */
 
 .vamp-stake-btn {
@@ -3438,7 +3443,8 @@ a:hover {
   z-index: 1;
 }
 
-.vamp-clock:hover .vamp-clock__remove {
+.vamp-clock:hover .vamp-clock__remove,
+.vamp-clock:focus-within .vamp-clock__remove {
   opacity: 1;
 }
 
@@ -3683,8 +3689,17 @@ a:hover {
   padding: 0;
 }
 
-.vamp-note:hover .vamp-note__delete {
+.vamp-note:hover .vamp-note__delete,
+.vamp-note:focus-within .vamp-note__delete {
   opacity: 1;
+}
+
+/* No hover on touch, so the reveal-on-hover deletes stay visible there */
+@media (hover: none) {
+  .vamp-clock__remove,
+  .vamp-note__delete {
+    opacity: 1;
+  }
 }
 
 .vamp-note__delete:hover {
@@ -4385,7 +4400,8 @@ textarea.vamp-editable__input {
 }
 
 .vamp-tabs__divider:hover,
-.vamp-tabs__divider:active {
+.vamp-tabs__divider:active,
+.vamp-tabs__divider:focus-visible {
   opacity: 1;
   --divider-color: var(--v-accent);
 }
@@ -4413,7 +4429,8 @@ textarea.vamp-editable__input {
   transition: opacity 0.15s ease;
 }
 
-.vamp-tabs__divider:hover::after {
+.vamp-tabs__divider:hover::after,
+.vamp-tabs__divider:focus-visible::after {
   opacity: 1;
 }
 
@@ -4852,6 +4869,15 @@ textarea.vamp-editable__input {
   background: color-mix(in srgb, var(--v-text-accent) 15%, transparent);
   color: var(--v-text-accent);
   margin-bottom: 0.3rem;
+}
+
+.vamp-mf-entry__pill + .vamp-mf-entry__pill { margin-inline-start: 0.35rem; }
+
+/* The sub-selection is the player's own pick, so it reads as content framed by the accent */
+.vamp-mf-entry__pill--selection {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v-text-accent) 55%, transparent);
+  color: var(--v-text-primary);
 }
 
 .vamp-mf-entry p {
@@ -5360,7 +5386,8 @@ details[open] > .vamp-detail__summary::before {
   opacity: 0.45;
 }
 
-.vamp-power--pending {
+.vamp-power--pending,
+.vamp-power--dormant {
   opacity: 0.55;
 }
 
@@ -7958,8 +7985,28 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 .vamp-adv-pending__item {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.2rem 0;
   color: var(--v-text-primary);
+}
+
+.vamp-adv-purchase__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.vamp-adv-purchase__tag {
+  color: var(--v-text-muted);
+}
+
+.vamp-adv-purchase__blocked {
+  font-size: 0.75rem;
+  color: var(--v-text-muted);
+  margin-block: 0 0.2rem;
+  text-wrap: pretty;
 }
 
 .vamp-adv-pending__cost {
@@ -10274,6 +10321,12 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 }
 
 .vamp-settings__clear:hover { color: var(--v-text-primary); border-color: var(--v-border-accent); }
+.vamp-settings__clear--confirm,
+.vamp-settings__clear--confirm:hover {
+  background: var(--v-danger);
+  border-color: var(--v-danger);
+  color: #fff;
+}
 
 /* Segmented radio group */
 
@@ -10456,14 +10509,18 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 }
 
 .vamp-settings__accent-toggle {
+  --_track-w: 2rem;
+  --_track-h: 1.1rem;
+  --_pad: 0.1rem;
+  --_thumb: calc(var(--_track-h) - 2 * var(--_pad));
   position: relative;
-  inline-size: 2rem;
-  block-size: 1.1rem;
+  inline-size: var(--_track-w);
+  block-size: var(--_track-h);
   flex: none;
   padding: 0;
   border: none;
-  border-radius: 0.55rem;
-  background: var(--v-accent-2);
+  border-radius: calc(var(--_track-h) / 2);
+  background: var(--v-text-muted);
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -10471,13 +10528,13 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 .vamp-settings__accent-toggle::after {
   content: '';
   position: absolute;
-  inset-block-start: 0.15rem;
-  inset-inline-start: 0.15rem;
-  inline-size: 0.8rem;
-  block-size: 0.8rem;
+  inset-block-start: var(--_pad);
+  inset-inline-start: var(--_pad);
+  inline-size: var(--_thumb);
+  block-size: var(--_thumb);
   border-radius: 50%;
   background: #fff;
-  translate: 0.9rem 0;
+  translate: calc(var(--_track-w) - var(--_thumb) - 2 * var(--_pad)) 0;
   transition: translate 0.15s ease;
 }
 

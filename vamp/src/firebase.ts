@@ -68,8 +68,10 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
      URL so a reload can't replay it. A cancelled prompt never submits, so the
      still-valid link must survive for a retry. */
   let codeSubmitted = false;
+  let email: string | null = null;
+  try { email = localStorage.getItem(EMAIL_STORAGE_KEY); } catch {}
+  const emailFromStorage = !!email;
   try {
-    let email = localStorage.getItem(EMAIL_STORAGE_KEY);
     if (!email) {
       email = await vampPrompt('Confirm your email address for sign-in:', {
         title: 'Confirm Email',
@@ -91,7 +93,7 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
           const proceed = await vampConfirm(
             'This email already has an account. Signing in will switch to it, and any '
             + 'characters created in this browser while signed out will be left behind '
-            + '(Sam can transfer them later). Continue?',
+            + '(the site owner can transfer them later). Continue?',
             { title: 'Account Already Exists', confirmLabel: 'Continue', cancelLabel: 'Stay Signed Out' },
           );
           if (!proceed) {
@@ -99,7 +101,7 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
             return false;
           }
           await signInWithEmailLink(auth, email, window.location.href);
-          showToast('Signed in to your existing account. Any characters created while signed out are not attached to it — tell Sam if one is missing.', 'warning');
+          showToast('Signed in to your existing account. Any characters created while signed out are not attached to it — ask the site owner if one is missing.', 'warning');
         } else {
           throw err;
         }
@@ -114,6 +116,13 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
   } catch (err: unknown) {
     const code = err instanceof Error && 'code' in err ? (err as { code: string }).code : '';
     console.error('[Auth] Email link sign-in failed:', err);
+    /* A remembered address from an older request doesn't match this link; forget it so the
+       next click on the same (still valid) link asks for the right one. */
+    if (code === 'auth/invalid-email' && emailFromStorage) {
+      try { localStorage.removeItem(EMAIL_STORAGE_KEY); } catch {}
+      showToast('That link was sent to a different address. Click it in your email again and confirm the address it went to.', 'error');
+      return false;
+    }
     showToast(
       code === 'auth/invalid-action-code'
         ? 'That sign-in link is expired or already used. Request a fresh one, and only click the newest email.'
@@ -138,11 +147,11 @@ function refreshLinkedEmail() {
   linkedEmail.value = emailProvider?.email ?? null;
 }
 
-/* Update after auth resolves */
-authReady.then(() => refreshLinkedEmail());
+/* Boot surfaces an auth failure itself; this only keeps the derived promise from going unhandled */
+authReady.then(() => refreshLinkedEmail(), () => {});
 
-/* Sign out the linked account. Firebase auto-creates a fresh anonymous session on the
-   next auth check, so callers should redirect/reload rather than reuse stale state. */
+/* Sign out the linked account. This leaves no current user (authReady's listener is one-shot),
+   so callers must reload for boot to mint a fresh anonymous session. */
 export async function signOutUser(): Promise<void> {
   await signOut(auth);
   linkedEmail.value = null;

@@ -25,35 +25,56 @@ function measureSpotlight(): CutoutRect | null {
   return { top: t, left: l, width: r - l, height: b - t };
 }
 
+function sameRect(a: CutoutRect | null, b: CutoutRect | null): boolean {
+  if (!a || !b) return a === b;
+  return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
+}
+
 export function SpotlightOverlay() {
   const [rect, setRect] = useState<CutoutRect | null>(null);
   const lastRect = useRef<CutoutRect | null>(null);
 
   useEffect(() => {
+    /* Hold the previous cutout while a new step's target mounts; once settled, no target means full dim */
+    let settled = false;
+    let observed: Element[] = [];
+    const resizeObs = new ResizeObserver(() => schedule());
     const update = () => {
       const measured = measureSpotlight();
       if (measured) lastRect.current = measured;
-      setRect(measured);
+      else if (settled) lastRect.current = null;
+      setRect(prev => sameRect(prev, measured) ? prev : measured);
+      const targets = Array.from(document.querySelectorAll('.guide-spotlight'));
+      if (targets.length !== observed.length || targets.some((el, i) => el !== observed[i])) {
+        resizeObs.disconnect();
+        targets.forEach(el => resizeObs.observe(el));
+        observed = targets;
+      }
+    };
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; update(); });
     };
 
     const raf = requestAnimationFrame(update);
     const t1 = setTimeout(update, 200);
-    const t2 = setTimeout(update, 600);
-    let scrollRaf = 0;
-    const onScroll = () => {
-      if (scrollRaf) return;
-      scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; update(); });
-    };
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', onScroll, true);
+    const t2 = setTimeout(() => { settled = true; update(); }, 600);
+    /* Targets can appear, move, or change size without a step change */
+    const mutationObs = new MutationObserver(schedule);
+    mutationObs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
 
     return () => {
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(frame);
       clearTimeout(t1);
       clearTimeout(t2);
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', onScroll, true);
-      cancelAnimationFrame(scrollRaf);
+      mutationObs.disconnect();
+      resizeObs.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
     };
   }, [guideStepIndex.value]);
 

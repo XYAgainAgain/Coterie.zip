@@ -6,9 +6,15 @@ import {
 import type { Note } from '../state/character';
 import { renderUserMarkdown } from '../data/transforms';
 import { debounce } from '../utils/debounce';
+import { showToast } from '../state/toasts';
 
 /* A private drag type, so dropping selected text like "99" on a card can't reorder notes */
-const NOTE_DRAG_TYPE = 'application/x-vamp-note';
+export const NOTE_DRAG_TYPE = 'application/x-vamp-note';
+
+/* getData is blank until drop, but the type list is readable throughout the drag */
+function isNoteDrag(e: DragEvent): boolean {
+  return Array.from(e.dataTransfer?.types ?? []).includes(NOTE_DRAG_TYPE);
+}
 
 // All rendered markdown comes from user-authored note content (trusted, not external)
 
@@ -20,6 +26,8 @@ function NoteCard({ note, index, onMaximize }: {
   const confirming = useSignal(false);
   const dragOver = useSignal(false);
   const clickTimer = useSignal<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (clickTimer.value) clearTimeout(clickTimer.value); }, []);
 
   function handleDelete(e: Event) {
     e.stopPropagation();
@@ -46,6 +54,23 @@ function NoteCard({ note, index, onMaximize }: {
     onMaximize(note.id, true);
   }
 
+  function handleKeyDown(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onMaximize(note.id, e.shiftKey);
+    } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const to = index + (e.key === 'ArrowLeft' ? -1 : 1);
+      if (to < 0 || to >= character.value.notes.length) return;
+      reorderNotes(index, to);
+      /* The keyed move can drop focus; put it back on the same card. */
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(`.vamp-note[data-note-id="${note.id}"]`)?.focus();
+      });
+    }
+  }
+
   function handleDragStart(e: DragEvent) {
     e.dataTransfer!.effectAllowed = 'move';
     e.dataTransfer!.setData(NOTE_DRAG_TYPE, String(index));
@@ -56,17 +81,22 @@ function NoteCard({ note, index, onMaximize }: {
     (e.currentTarget as HTMLElement).classList.remove('vamp-note--dragging');
   }
 
+  /* Files and outside text skip preventDefault, so the card never becomes their drop target */
   function handleDragOver(e: DragEvent) {
+    if (!isNoteDrag(e)) return;
     e.preventDefault();
     e.dataTransfer!.dropEffect = 'move';
     dragOver.value = true;
   }
 
-  function handleDragLeave() {
+  /* Crossing onto a child (or back from one) fires dragleave on the card too */
+  function handleDragLeave(e: DragEvent) {
+    if ((e.currentTarget as Node).contains(e.relatedTarget as Node | null)) return;
     dragOver.value = false;
   }
 
   function handleDrop(e: DragEvent) {
+    if (!isNoteDrag(e)) return;
     e.preventDefault();
     dragOver.value = false;
     const fromIndex = parseInt(e.dataTransfer!.getData(NOTE_DRAG_TYPE), 10);
@@ -78,6 +108,12 @@ function NoteCard({ note, index, onMaximize }: {
   return (
     <div
       class={`vamp-note ${dragOver.value ? 'vamp-note--drag-over' : ''}`}
+      data-note-id={note.id}
+      tabIndex={0}
+      role="article"
+      aria-label={note.title || 'Untitled'}
+      aria-keyshortcuts="Enter Shift+Enter Alt+ArrowLeft Alt+ArrowRight"
+      onKeyDown={handleKeyDown}
       draggable
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -93,7 +129,9 @@ function NoteCard({ note, index, onMaximize }: {
           class={`vamp-note__delete ${confirming.value ? 'vamp-note__delete--confirming' : ''}`}
           onClick={handleDelete}
           onMouseLeave={() => { confirming.value = false; }}
+          onBlur={() => { confirming.value = false; }}
           title={confirming.value ? 'Click again to delete' : 'Delete note'}
+          aria-label={confirming.value ? `Confirm delete ${note.title || 'Untitled'}` : `Delete ${note.title || 'Untitled'}`}
         >
           {confirming.value ? '?' : (
             <svg viewBox="0 0 16 16" width="10" height="10">
@@ -123,16 +161,25 @@ function MaximizedNote({ note, editing, onClose }: {
   const bodyDraft = useSignal(note.body);
   const savedTitle = useRef(note.title);
   const savedBody = useRef(note.body);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const debouncedSave = useRef(
     debounce((title: string, body: string) => {
       savedTitle.current = title;
       savedBody.current = body;
+      /* A cloud adopt or character switch can remove the note mid-edit; say so instead of dropping it silently. */
+      if (!character.value.notes.some(n => n.id === note.id)) {
+        showToast('A note edit could not be saved because the note was replaced or removed.', 'warning');
+        return;
+      }
       updateNote(note.id, { title, body });
     }, 3000)
   ).current;
 
-  useEffect(() => () => debouncedSave.flush(), []);
+  useEffect(() => {
+    rootRef.current?.focus();
+    return () => debouncedSave.flush();
+  }, []);
 
   if (!isEditing.value) {
     titleDraft.value = note.title;
@@ -153,14 +200,18 @@ function MaximizedNote({ note, editing, onClose }: {
         titleDraft.value = savedTitle.current;
         bodyDraft.value = savedBody.current;
         isEditing.value = false;
+        rootRef.current?.focus();
       } else {
         handleClose();
       }
+    } else if (e.key === 'Enter' && !isEditing.value && e.target === e.currentTarget) {
+      e.preventDefault();
+      isEditing.value = true;
     }
   }
 
   return (
-    <div class="vamp-note-max" onKeyDown={handleKeyDown}>
+    <div class="vamp-note-max" ref={rootRef} tabIndex={-1} style={{ outline: 'none' }} onKeyDown={handleKeyDown}>
       <div class="vamp-note-max__header">
         {isEditing.value ? (
           <input
@@ -183,7 +234,7 @@ function MaximizedNote({ note, editing, onClose }: {
           </span>
         )}
         <div class="vamp-note-max__actions">
-          <button class="vamp-note-max__close" onClick={handleClose}>
+          <button class="vamp-note-max__close" onClick={handleClose} aria-label="Close note">
             <svg viewBox="0 0 16 16" width="14" height="14">
               <line x1="2" y1="2" x2="14" y2="14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
               <line x1="14" y1="2" x2="2" y2="14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />

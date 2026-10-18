@@ -4,10 +4,11 @@ import { useRef } from 'preact/hooks';
 import { useSignal, useSignalEffect } from '@preact/signals';
 import { scrollToMove } from '../../state/panel';
 import { gameData } from '../../state/derived';
-import { character, updateCharacter, buyAdvancedMove } from '../../state/character';
+import { character, updateCharacter } from '../../state/character';
 import { editMode } from '../../state/ui';
 import { renderGameMarkdown, capitalizeFirst } from '../../data/transforms';
 import type { BasicMove, StandardMove, BlushOfLife } from '../../data/types';
+import { confirmBuyAdvancedMove } from './shared';
 
 function formatRollStat(raw: string): string {
   if (raw.toLowerCase().includes('dictated by your predator type')) {
@@ -29,7 +30,17 @@ function tierLabel(tier: string): string {
   return `On a ${tier}`;
 }
 
-const BLUSH_COLORS = ['#e8a0b0', '#d8a0b8', '#c8a4c0', '#b8a8c0', '#a8acc0', '#a0b0c8', '#c8c8d0'];
+/* Enter/Space handler for div-based accordion bars. Bars holding action buttons put the role on
+   the name instead, since a button can't contain other buttons. */
+export function onActivateKey(activate: () => void) {
+  return (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    activate();
+  };
+}
+
+const BLUSH_COLORS =['#e8a0b0', '#d8a0b8', '#c8a4c0', '#b8a8c0', '#a8acc0', '#a0b0c8', '#c8c8d0'];
 
 function MoveSection({ move, expanded, onToggle, sectionRef, isAdvanced, onBuy, onAdd }: {
   move: BasicMove;
@@ -47,7 +58,8 @@ function MoveSection({ move, expanded, onToggle, sectionRef, isAdvanced, onBuy, 
   return (
     <div class={`vamp-move-section ${expanded ? 'vamp-move-section--open' : ''}`} ref={sectionRef}>
       <div class="vamp-move-section__bar" onClick={onToggle}>
-        <span class={`vamp-move-section__name ${isAdvanced ? 'vamp-move-section__name--advanced' : ''}`}>{move.name}</span>
+        <span class={`vamp-move-section__name ${isAdvanced ? 'vamp-move-section__name--advanced' : ''}`}
+          role="button" tabIndex={0} aria-expanded={expanded} onKeyDown={onActivateKey(onToggle)}>{move.name}</span>
         {std?.rollStat && <span class="vamp-move-section__badge">{formatRollStat(std.rollStat)}</span>}
         {isBlush && <span class="vamp-move-section__badge">Special</span>}
         {!isAdvanced && onBuy && (
@@ -180,7 +192,7 @@ export function MovesPanel() {
           onToggle={() => toggle(m.name)}
           sectionRef={el => { sectionRefs.current[m.name] = el; }}
           isAdvanced={char.advancedMoves.includes(m.name)}
-          onBuy={isEdit ? () => buyAdvancedMove(m.name) : undefined}
+          onBuy={isEdit ? () => void confirmBuyAdvancedMove(m.name) : undefined}
           onAdd={isEdit ? () => addAdvancedMove(m.name) : undefined}
         />
       ))}

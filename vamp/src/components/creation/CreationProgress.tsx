@@ -1,15 +1,15 @@
 import {
   CREATION_STEPS, STEP_LABELS,
-  creationStep, stepComplete, goToStep, exitCreationMode,
+  creationStep, stepComplete, exitCreationMode,
   type CreationStep,
 } from '../../state/creation';
-import { guideActive } from '../../state/guide';
+import { guideActive, jumpToCreationStep } from '../../state/guide';
 
 export function CreationProgress() {
   const current = creationStep.value;
   const complete = stepComplete.value;
-  /* First-run creation always runs the guide; recreate mode does not. The DONE button is
-     the recreate-mode exit (no completeness gate — the character was already valid). */
+  /* First-run creation always runs the guide; recreate mode does not. DONE is the
+     recreate-mode exit, with no completeness gate since the character was already valid. */
   const recreateMode = !guideActive.value;
 
   return (
@@ -18,7 +18,7 @@ export function CreationProgress() {
         <button
           key={step}
           class={stepClass(step, current, complete)}
-          onClick={() => goToStep(step)}
+          onClick={() => jumpToCreationStep(step)}
           aria-label={`${STEP_LABELS[step]}${complete[step] ? ' (complete)' : ''}`}
           aria-current={step === current ? 'step' : undefined}
         >

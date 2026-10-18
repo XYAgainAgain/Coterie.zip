@@ -23,7 +23,6 @@ export function Tooltip({ content, children, anchorClass, userContent }: {
   const tint = useSignal<Record<string, string>>({});
   const ref = useRef<HTMLSpanElement>(null);
   const timer = useRef<number | undefined>(undefined);
-  const focused = useRef(false);
   const idRef = useRef('');
   if (!idRef.current) idRef.current = `vamp-tip-${++tipCounter}`;
 
@@ -61,9 +60,10 @@ export function Tooltip({ content, children, anchorClass, userContent }: {
       tabIndex={0}
       aria-describedby={open.value ? idRef.current : undefined}
       onMouseEnter={scheduleShow}
-      onMouseLeave={() => { if (!focused.current) hide(); }}
-      onFocus={() => { focused.current = true; show(); }}
-      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) { focused.current = false; hide(); } }}
+      /* Only keyboard focus pins it open; a mouse click also focuses the anchor */
+      onMouseLeave={() => { if (!ref.current?.matches(':focus-visible')) hide(); }}
+      onFocus={show}
+      onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node)) hide(); }}
     >
       {children}
       {open.value && content && createPortal(

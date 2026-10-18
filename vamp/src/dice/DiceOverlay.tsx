@@ -88,10 +88,21 @@ export function DiceOverlay() {
 
   const handleContextMenu = (e: MouseEvent) => {
     e.preventDefault();
+    stepCount(1);
+  };
+
+  const stepCount = (delta: number) => {
     setDiceCount(prev => {
       const idx = DICE_COUNTS.indexOf(prev);
-      return DICE_COUNTS[(idx + 1) % DICE_COUNTS.length];
+      return DICE_COUNTS[(idx + delta + DICE_COUNTS.length) % DICE_COUNTS.length];
     });
+  };
+
+  /* Keyboard path for the right-click count cycle and the double-click clear */
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); stepCount(1); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); stepCount(-1); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); handleDoubleClick(); }
   };
 
   const countLabel = diceCount === 10 ? 'M' : String(diceCount);
@@ -118,6 +129,8 @@ export function DiceOverlay() {
             onClick={handleClick}
             onDblClick={handleDoubleClick}
             onContextMenu={handleContextMenu}
+            onKeyDown={handleKeyDown}
+            aria-keyshortcuts="ArrowUp ArrowDown Delete"
             aria-label={`Roll ${diceCount === 10 ? 'many' : diceCount} dice`}
             style={{
               position: 'fixed',

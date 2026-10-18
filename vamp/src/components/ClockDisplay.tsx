@@ -44,9 +44,11 @@ interface Props {
   onFill: () => void;
   onUnfill: () => void;
   onRemove?: () => void;
+  /* Display-only clocks (other members', the tour demo) aren't controls: no hint, input, or slider role */
+  readOnly?: boolean;
 }
 
-export function ClockDisplay({ clock, gradient, onFill, onUnfill, onRemove }: Props) {
+export function ClockDisplay({ clock, gradient, onFill, onUnfill, onRemove, readOnly }: Props) {
   const isFull = clock.filled >= clock.segments;
   const isEmpty = clock.filled <= 0;
   const removable = onRemove && (isFull || isEmpty);
@@ -64,6 +66,25 @@ export function ClockDisplay({ clock, gradient, onFill, onUnfill, onRemove }: Pr
     e.preventDefault();
     onUnfill();
   }
+
+  /* Keyboard stand-in for click (fill) and right-click (unfill). */
+  function handleKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onFill();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'Backspace') {
+      e.preventDefault();
+      onUnfill();
+    }
+  }
+
+  const control = readOnly
+    ? { role: 'img' as const, 'aria-label': `${clock.name}: ${clock.filled} of ${clock.segments}` }
+    : {
+      onClick: handleClick, onContextMenu: handleContext, onKeyDown: handleKey, tabIndex: 0, role: 'slider' as const,
+      'aria-label': clock.name, 'aria-valuetext': `${clock.filled} of ${clock.segments}`,
+      'aria-valuenow': clock.filled, 'aria-valuemin': 0, 'aria-valuemax': clock.segments,
+    };
 
   const wrapperClass = `vamp-clock${gradient ? ' vamp-clock--mqc' : ''}`;
   const svgClass = `vamp-clock__svg${isFull ? ' vamp-clock__svg--full' : ''}${gradient ? ' vamp-clock__svg--mqc' : ''}`;
@@ -90,14 +111,9 @@ export function ClockDisplay({ clock, gradient, onFill, onUnfill, onRemove }: Pr
       <svg
         class={svgClass}
         viewBox="0 0 100 100"
-        onClick={handleClick}
-        onContextMenu={handleContext}
-        role="meter"
-        aria-label={`${clock.name}: ${clock.filled} of ${clock.segments}`}
-        aria-valuenow={clock.filled}
-        aria-valuemin={0}
-        aria-valuemax={clock.segments}
+        {...control}
       >
+        {!readOnly && <title>Click to fill a segment, right-click to empty one</title>}
         {Array.from({ length: clock.segments }, (_, i) => {
           const startDeg = offset + i * slice;
           const endDeg = offset + (i + 1) * slice;

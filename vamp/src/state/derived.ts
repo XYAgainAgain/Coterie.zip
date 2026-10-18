@@ -1,10 +1,10 @@
 import { computed, signal, effect } from '@preact/signals';
 import { character, maxHPFor, BLOOD_SURGE_SOURCE, type CharacterState } from './character';
 import { tagNumber } from '../data/itemTags';
-import { parseHuntingStat, parsePrerequisites } from '../data/transforms';
+import { parseHuntingStat, parsePrerequisites, prereqKey, prereqMet } from '../data/transforms';
 import type {
   StatName, Playbook, PredatorType, Discipline,
-  Power, Prerequisite, AgeBracket, ProjectPower,
+  Power, Prerequisite, PrereqOption, AgeBracket, ProjectPower,
 } from '../data/types';
 import type { GameData } from '../data/loader';
 
@@ -16,9 +16,10 @@ export const currentPlaybook = computed<Playbook | null>(() => {
   return data.playbooks.find(p => p.name === character.value.playbook) ?? null;
 });
 
+/* Ghouls have no Predator Type, so a stale one on a Ghoul sheet never grants anything */
 export const currentPredatorType = computed<PredatorType | null>(() => {
   const data = gameData.value;
-  if (!data) return null;
+  if (!data || character.value.playbook === 'Ghoul') return null;
   return data.predatorTypes.find(p => p.name === character.value.predatorType) ?? null;
 });
 
@@ -101,11 +102,21 @@ export function predatorTypeChangePatch(newPtName: string): Partial<CharacterSta
   const keptPP = new Set(keptDiscs.flatMap(d => (d.projectPowers ?? []).map(p => p.name)));
   const droppedPowers = new Set(droppedDiscs.flatMap(d => d.powers.map(p => p.name)));
   const droppedPP = new Set(droppedDiscs.flatMap(d => (d.projectPowers ?? []).map(p => p.name)));
+  const lost = (name: string | undefined) => !!name && droppedPowers.has(name) && !keptPowers.has(name);
+  /* Queued or bought-tonight Powers leaving with the Discipline refund their XP */
+  const lostUpgrades = c.pendingUpgrades.filter(u => u.type === 'discipline-power' && lost(u.powerName));
+  const lostBuys = c.purchases.filter(p => p.type === 'discipline-power' && lost(p.powerName));
+  const refund = [...lostUpgrades, ...lostBuys].reduce((sum, x) => sum + x.xpCost, 0);
   return {
     ...patch,
     unlockedDisciplines: unlocked,
-    knownPowers: c.knownPowers.filter(n => !droppedPowers.has(n) || keptPowers.has(n)),
+    knownPowers: c.knownPowers.filter(n => !lost(n)),
     knownProjectPowers: c.knownProjectPowers.filter(n => !droppedPP.has(n) || keptPP.has(n)),
+    ...(refund > 0 ? {
+      pendingUpgrades: c.pendingUpgrades.filter(u => !lostUpgrades.includes(u)),
+      purchases: c.purchases.filter(p => !lostBuys.includes(p)),
+      xp: Math.min(10, c.xp + refund),
+    } : {}),
   };
 }
 
@@ -243,7 +254,10 @@ export const accessibleDisciplineData = computed<Discipline[]>(() => {
 const BP_STAT_CAP: Record<number, number> = { 0: 3, 1: 3, 2: 3, 3: 4, 4: 5, 5: 5 };
 
 export const maxHP = computed(() => maxHPFor(character.value));
-export const statCap = computed(() => BP_STAT_CAP[character.value.bp] ?? 3);
+export function statCapFor(bp: number): number {
+  return BP_STAT_CAP[bp] ?? 3;
+}
+export const statCap = computed(() => statCapFor(character.value.bp));
 
 export interface ArmorBreakdown {
   total: number;
@@ -285,6 +299,21 @@ export interface PowerWithStatus {
   prerequisites: Prerequisite[];
 }
 
+export const isHumanityGated = (slug: string) => slug === 'daimonion' || slug === 'bardo';
+
+/* Daimonion levels need low Humanity and Bardo levels need high Humanity, in place of BP */
+export function levelLockReason(slug: string, level: number, humanity: number, discBP: number): string | null {
+  if (slug === 'daimonion') {
+    const max = 7 - level;
+    return humanity <= max ? null : `Requires Humanity ${max} or lower (current: ${humanity})`;
+  }
+  if (slug === 'bardo') {
+    const min = 4 + level;
+    return humanity >= min ? null : `Requires Humanity ${min} or higher (current: ${humanity})`;
+  }
+  return level > discBP ? `Requires BP ${level} (current: ${discBP})` : null;
+}
+
 /* Ghouls treat their BP as 1 for Discipline access per Playbook rules */
 export const effectiveDisciplineBP = computed(() => {
   const char = character.value;
@@ -292,53 +321,63 @@ export const effectiveDisciplineBP = computed(() => {
   return char.bp;
 });
 
+function prereqLockReason(options: PrereqOption[]): string {
+  if (options.every(o => o.type === 'power')) return `Requires known Power: ${options.map(o => o.name).join(' or ')}`;
+  return `Requires ${options.map(o => o.type === 'discipline' ? `${o.name} access` : o.name).join(' or ')}`;
+}
+
 export function getPowerStatus(power: Power, disciplineSlug: string): PowerWithStatus {
   const char = character.value;
   const prereqs = parsePrerequisites(power.body);
   const discBP = effectiveDisciplineBP.value;
 
   if (char.knownPowers.includes(power.name)) {
-    return { power, status: 'known', lockReason: null, prerequisites: prereqs };
+    /* Past its Humanity threshold a Power stays learned but can't be used */
+    const dormant = isHumanityGated(disciplineSlug)
+      ? levelLockReason(disciplineSlug, power.level, char.humanity, discBP) : null;
+    return { power, status: 'known', lockReason: dormant, prerequisites: prereqs };
   }
 
   if (char.pendingUpgrades.some(u => u.type === 'discipline-power' && u.powerName === power.name)) {
     return { power, status: 'pending', lockReason: null, prerequisites: prereqs };
   }
 
-  if (power.level > discBP) {
+  const levelLock = levelLockReason(disciplineSlug, power.level, char.humanity, discBP);
+  if (levelLock) {
     return {
       power,
       status: 'locked',
-      lockReason: `Requires BP ${power.level} (current: ${discBP})`,
+      lockReason: levelLock,
       prerequisites: prereqs,
     };
   }
 
-  for (const prereq of prereqs) {
-    if (prereq.type === 'power' && !char.knownPowers.includes(prereq.name)) {
-      return {
-        power,
-        status: 'locked',
-        lockReason: `Requires known Power: ${prereq.name}`,
-        prerequisites: prereqs,
-      };
-    }
-    if (prereq.type === 'discipline') {
-      const slugMatch = gameData.value?.disciplines.find(
-        d => d.name.toLowerCase() === prereq.name.toLowerCase()
-      );
-      if (slugMatch && !availableDisciplines.value.includes(slugMatch.slug)) {
-        return {
-          power,
-          status: 'locked',
-          lockReason: `Requires ${prereq.name} access`,
-          prerequisites: prereqs,
-        };
-      }
-    }
+  const known = new Set(char.knownPowers.map(prereqKey));
+  const has = (o: PrereqOption) => {
+    if (o.type === 'power') return known.has(prereqKey(o.name));
+    const disc = gameData.value?.disciplines.find(d => prereqKey(d.name) === prereqKey(o.name));
+    return !disc || availableDisciplines.value.includes(disc.slug);
+  };
+  const unmet = prereqs.find(r => !prereqMet(r, has));
+  if (unmet?.type === 'anyOf') {
+    return { power, status: 'locked', lockReason: prereqLockReason(unmet.options), prerequisites: prereqs };
   }
 
   return { power, status: 'available', lockReason: null, prerequisites: prereqs };
+}
+
+/* Free creation picks of a Discipline's Project Powers: BP, plus 2 Rituals for Natural Ritualist */
+export function projectPowerBudget(disc: Discipline, knownPowers: string[], bp: number): number {
+  const ritualBonus = disc.projectPowers?.[0]?.type === 'ritual' && knownPowers.includes('Natural Ritualist') ? 2 : 0;
+  return bp + ritualBonus;
+}
+
+/* First Discipline whose known Project Powers would exceed that budget, or null */
+export function overBudgetProjectPowers(
+  disciplines: Discipline[], knownProjectPowers: string[], knownPowers: string[], bp: number,
+): Discipline | null {
+  return disciplines.find(d => (d.projectPowers ?? []).filter(pp => knownProjectPowers.includes(pp.name)).length
+    > projectPowerBudget(d, knownPowers, bp)) ?? null;
 }
 
 export interface ProjectPowerWithStatus {
@@ -464,15 +503,16 @@ export const checkAdvantage = computed<AdvantageState>(() => {
   return 'flat';
 });
 
+/* Stat-gated modifiers only reach those stats' rolls, so they count as conditional, not universal */
 export const universalForwardTotal = computed(() =>
   character.value.modifiers
-    .filter(m => m.type === 'forward' && !m.target)
+    .filter(m => m.type === 'forward' && !m.target && !m.stats)
     .reduce((sum, m) => sum + m.value, 0)
 );
 
 export const universalOngoingTotal = computed(() =>
   character.value.modifiers
-    .filter(m => m.type === 'ongoing' && !m.target)
+    .filter(m => m.type === 'ongoing' && !m.target && !m.stats)
     .reduce((sum, m) => sum + m.value, 0)
 );
 
@@ -490,8 +530,9 @@ export const conditionalTotals = computed<ConditionalTotal[]>(() => {
   const base = universalTotal.value;
   const targetMap = new Map<string, number>();
   for (const m of mods) {
-    if ((m.type === 'forward' || m.type === 'ongoing') && m.target) {
-      targetMap.set(m.target, (targetMap.get(m.target) ?? 0) + m.value);
+    if (m.type !== 'forward' && m.type !== 'ongoing') continue;
+    for (const key of m.target ? [m.target] : m.stats ?? []) {
+      targetMap.set(key, (targetMap.get(key) ?? 0) + m.value);
     }
   }
   return [...targetMap.entries()].map(([target, extra]) => ({

@@ -1,19 +1,25 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, useSignalEffect } from '@preact/signals';
 import {
   accessibleDisciplineData, getPowerStatus, getProjectPowerStatus, gameData, currentPlaybook,
   currentPredatorType, effectiveDisciplineBP, isExclusiveDiscipline,
-  disciplineAccessCost, powerXPCost, startingDisciplineSlugs,
+  disciplineAccessCost, powerXPCost, startingDisciplineSlugs, projectPowerBudget,
   type ProjectPowerWithStatus,
 } from '../state/derived';
 import {
-  character, updateCharacter, setXP, learnPower, addPendingUpgrade,
-  learnProjectPower, unlearnProjectPower,
+  character, updateCharacter, learnPower,
+  learnProjectPower, unlearnProjectPower, type CharacterState,
 } from '../state/character';
+import {
+  buyDisciplineAccess, buyPower, disciplineRemoveBlocker, removeDiscipline, refundBlocker,
+} from '../state/purchases';
+import { showToast } from '../state/toasts';
+import { confirmSpend, confirmRefund } from './confirmSpend';
 import { creationMode, creationStep } from '../state/creation';
 import { editMode, disciplineBuyMode, enterDisciplineBuyMode, exitDisciplineBuyMode } from '../state/ui';
-import { PowerCard, type PowerBuyInfo } from './PowerCard';
+import { PowerCard, onActivateKey, type PowerBuyInfo } from './PowerCard';
 import { renderGameMarkdown } from '../data/transforms';
-import type { Discipline, ProjectPower } from '../data/types';
+import type { Discipline, ProjectPower, Playbook, PredatorType } from '../data/types';
+import type { GameData } from '../data/loader';
 
 /* All rendered markdown is from Coterie's verified JSON parsers (trusted content) */
 
@@ -21,9 +27,16 @@ import type { Discipline, ProjectPower } from '../data/types';
 const sortName = (name: string) => name.replace(/^(?:the|an?)\s+/i, '');
 const byPowerName = (a: string, b: string) => sortName(a).localeCompare(sortName(b));
 
+async function confirmBuyPower(powerName: string, level: number, disciplineSlug: string, immediate: boolean) {
+  const action = <>learn <strong><em>{powerName}</em></strong></>;
+  if (await confirmSpend(powerXPCost(level, disciplineSlug), action, !immediate)) {
+    buyPower(powerName, level, disciplineSlug, immediate);
+  }
+}
+
 function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverlapBonus, buyMode, onRemove }: {
   discipline: Discipline;
-  creationToggle?: { selected: boolean; granted: boolean; disabled: boolean; onToggle: () => void };
+  creationToggle?: { selected: boolean; granted: boolean; bought?: boolean; disabled: boolean; onToggle: () => void };
   maxFreePowers?: number;
   hasOverlapBonus?: boolean;
   buyMode?: {
@@ -53,15 +66,16 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
   const pending = powers.filter(p => p.status === 'pending');
   const available = powers.filter(p => p.status === 'available');
   const locked = powers.filter(p => p.status === 'locked');
-  const atPickLimit = isCreation && maxFreePowers != null && known.length >= maxFreePowers;
+  /* Powers bought with XP don't use the free creation picks; they refund from Advancement */
+  const boughtPowers = new Set(character.value.purchases.flatMap(p => (p.type === 'discipline-power' ? [p.powerName] : [])));
+  const freeKnown = known.filter(k => !boughtPowers.has(k.power.name));
+  const atPickLimit = isCreation && maxFreePowers != null && freeKnown.length >= maxFreePowers;
 
-  /* Natural Ritualist speed-learns 2 extra Rituals on top of BP allotment. */
-  const ritualBudgetBonus = discipline.projectPowers?.[0]?.type === 'ritual'
-    && character.value.knownPowers.includes('Natural Ritualist') ? 2 : 0;
+  const toggleExpanded = () => { expanded.value = !expanded.value; };
 
   /* Per-level pick tracking: 1 Power per accessible level, overlap bonus allows 1 extra at any level */
   const filledLevels = new Map<number, number>();
-  for (const k of known) {
+  for (const k of freeKnown) {
     filledLevels.set(k.power.level, (filledLevels.get(k.power.level) ?? 0) + 1);
   }
   const overlapBonusUsed = hasOverlapBonus
@@ -79,16 +93,18 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
 
   return (
     <div class={`vamp-disc ${isSelected ? 'vamp-disc--selected' : ''}`}>
-      <div class="vamp-disc__header" onClick={() => { expanded.value = !expanded.value; }}>
+      <div class="vamp-disc__header" onClick={toggleExpanded}>
         <span class={`vamp-disc__bat ${expanded.value ? 'vamp-disc__bat--open' : ''}`} />
-        <span class="vamp-disc__name">{discipline.name}</span>
+        <span class="vamp-disc__name" role="button" tabIndex={0} aria-expanded={expanded.value}
+          onKeyDown={onActivateKey(toggleExpanded)}>{discipline.name}</span>
         {creationToggle ? (
-          creationToggle.granted ? (
-            <span class="vamp-disc__badge vamp-disc__badge--granted">Granted</span>
+          creationToggle.granted || creationToggle.bought ? (
+            <span class="vamp-disc__badge vamp-disc__badge--granted">{creationToggle.granted ? 'Granted' : 'Bought'}</span>
           ) : (
             <button
               class={`vamp-btn vamp-btn--sm ${isSelected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
               disabled={creationToggle.disabled}
+              aria-label={`${isSelected ? 'Unselect' : 'Select'} ${discipline.name}`}
               onClick={(e) => {
                 e.stopPropagation();
                 creationToggle.onToggle();
@@ -106,6 +122,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
                 class="vamp-btn vamp-btn--sm vamp-btn--unselect"
                 disabled={!onRemove.canRemove}
                 title={onRemove.canRemove ? 'Remove this Discipline' : 'Remove all Powers first'}
+                aria-label={`Remove ${discipline.name}`}
                 onClick={(e) => { e.stopPropagation(); onRemove.handler(); }}
               >
                 Remove
@@ -150,7 +167,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
                   disciplineSlug: discipline.slug,
                 } : undefined;
                 return (
-                  <PowerCard key={entry.power.name} entry={entry} buyInfo={knownBuyInfo} />
+                  <PowerCard key={entry.power.name} entry={entry} buyInfo={knownBuyInfo} creationPick={isCreation} />
                 );
               })}
             </div>
@@ -169,6 +186,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
             <div class="vamp-disc__group">
               <button
                 class="vamp-disc__group-toggle"
+                aria-expanded={showAvailable.value}
                 onClick={() => { showAvailable.value = !showAvailable.value; }}
               >
                 <span class={`vamp-disc__bat vamp-disc__bat--sm ${showAvailable.value ? 'vamp-disc__bat--open' : ''}`} />
@@ -187,6 +205,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
                     entry={entry}
                     atPickLimit={atPickLimit || isLevelFull(entry.power.level)}
                     buyInfo={pbi}
+                    creationPick={isCreation}
                   />
                 );
               })}
@@ -195,7 +214,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
 
           {isCreation && maxFreePowers != null && (
             <div class={`vamp-disc__pick-count ${atPickLimit ? 'vamp-disc__pick-count--full' : ''}`}>
-              {known.length}/{maxFreePowers} free Powers selected
+              {freeKnown.length}/{maxFreePowers} free Powers selected
             </div>
           )}
 
@@ -203,6 +222,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
             <div class="vamp-disc__group">
               <button
                 class="vamp-disc__group-toggle vamp-disc__group-toggle--locked"
+                aria-expanded={showLocked.value}
                 onClick={() => { showLocked.value = !showLocked.value; }}
               >
                 <span class={`vamp-disc__bat vamp-disc__bat--sm ${showLocked.value ? 'vamp-disc__bat--open' : ''}`} />
@@ -219,7 +239,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
               projectPowers={discipline.projectPowers ?? []}
               disciplineName={discipline.name}
               mode={ppMode}
-              budget={effectiveDisciplineBP.value + ritualBudgetBonus}
+              budget={creationToggle?.bought ? 0 : projectPowerBudget(discipline, character.value.knownPowers, effectiveDisciplineBP.value)}
             />
           )}
         </div>
@@ -257,7 +277,7 @@ function PPLevelGroup({ level, entries, action }: {
   const open = useSignal(false);
   return (
     <div class="vamp-disc__pp-level">
-      <button class="vamp-disc__group-toggle" onClick={() => { open.value = !open.value; }}>
+      <button class="vamp-disc__group-toggle" aria-expanded={open.value} onClick={() => { open.value = !open.value; }}>
         <span class={`vamp-disc__bat vamp-disc__bat--sm ${open.value ? 'vamp-disc__bat--open' : ''}`} />
         Level {level} ({entries.length})
       </button>
@@ -331,6 +351,7 @@ function ProjectPowerSection({ projectPowers, disciplineName, mode, budget }: {
         <div class="vamp-disc__group">
           <button
             class="vamp-disc__group-toggle"
+            aria-expanded={showAvailable.value}
             onClick={() => { showAvailable.value = !showAvailable.value; }}
           >
             <span class={`vamp-disc__bat vamp-disc__bat--sm ${showAvailable.value ? 'vamp-disc__bat--open' : ''}`} />
@@ -346,6 +367,7 @@ function ProjectPowerSection({ projectPowers, disciplineName, mode, budget }: {
         <div class="vamp-disc__group">
           <button
             class="vamp-disc__group-toggle vamp-disc__group-toggle--locked"
+            aria-expanded={showLocked.value}
             onClick={() => { showLocked.value = !showLocked.value; }}
           >
             <span class={`vamp-disc__bat vamp-disc__bat--sm ${showLocked.value ? 'vamp-disc__bat--open' : ''}`} />
@@ -366,26 +388,29 @@ function ProjectPowerCard({ entry, action }: {
 }) {
   const { pp, status, lockReason } = entry;
   const expanded = useSignal(false);
+  const toggleExpanded = () => { expanded.value = !expanded.value; };
   return (
     <div class={`vamp-power vamp-power--pp vamp-power--${status}`}>
-      <div class="vamp-power__header" onClick={() => { expanded.value = !expanded.value; }}>
+      <div class="vamp-power__header" onClick={toggleExpanded}>
         <span
           class="vamp-power__level"
-          style={`background: var(--v-lvl-${Math.min(pp.level, 5)})`}
+          style={`background: var(--v-lvl-${Math.max(1, Math.min(pp.level, 5))})`}
         >
           {pp.level}
         </span>
-        <span class="vamp-power__name">{pp.name}</span>
+        <span class="vamp-power__name" role="button" tabIndex={0} aria-expanded={expanded.value}
+          onKeyDown={onActivateKey(toggleExpanded)}>{pp.name}</span>
         {pp.tags.map(tag => (
           <span class="vamp-power__tag" key={tag}>{tag.charAt(0) + tag.slice(1).toLowerCase()}</span>
         ))}
         {status === 'locked' && lockReason && (
-          <span class="vamp-power__lock" title={lockReason} />
+          <span class="vamp-power__lock" title={lockReason} role="img" aria-label={lockReason} />
         )}
         {action && (
           <button
             class={`vamp-btn vamp-btn--sm ${action.variant}`}
             disabled={action.disabled}
+            aria-label={`${action.label} ${pp.name}`}
             onClick={(e) => { e.stopPropagation(); action.onClick(); }}
           >
             {action.label}
@@ -508,34 +533,18 @@ function getDisciplineConfig(
   };
 }
 
-function CreationDisciplineList() {
-  const data = gameData.value;
-  const pb = currentPlaybook.value;
-  const pt = currentPredatorType.value;
-  const char = character.value;
-  if (!data || !pb) return <div class="vamp-placeholder">Select a Playbook first</div>;
-
+function creationGrants(data: GameData | null, pb: Playbook | null, pt: PredatorType | null, char: CharacterState) {
+  if (!data || !pb) return null;
   const allSlugs = data.disciplines.map(d => d.slug);
 
   /* Resolve Ghoul patron's Playbook for Discipline lookup */
-  let patronPb: typeof pb | null = null;
+  let patronPb: Playbook | null = null;
   if (pb.name === 'Ghoul' && char.ghoulPatron?.bloodline) {
     patronPb = data.playbooks.find(p => p.name === char.ghoulPatron!.bloodline) ?? null;
   }
+  if (pb.name === 'Ghoul' && !patronPb) return null;
 
   const config = getDisciplineConfig(pb, allSlugs, patronPb);
-
-  if (pb.name === 'Ghoul' && !patronPb) {
-    return (
-      <div class="vamp-disc-list">
-        <div class="vamp-disc-creation__hint">
-          Choose a patron bloodline first (in the Playbook step) to see available Disciplines.
-        </div>
-      </div>
-    );
-  }
-
-  const selected = char.unlockedDisciplines;
   const grantedSlugs = config.options.filter(o => o.granted).map(o => o.slug);
 
   /* Resolve Predator Type discipline (Ghouls don't get one) */
@@ -554,12 +563,43 @@ function CreationDisciplineList() {
   /* Combine granted slugs: Playbook granted + PT granted (if not overlapping) */
   const allGranted = [...grantedSlugs];
   if (ptSlug && !ptOverlaps) allGranted.push(ptSlug);
+  return { config, grantedSlugs, ptSlug, ptOverlaps, allGranted };
+}
 
-  /* Auto-include all granted Disciplines */
-  if (allGranted.length > 0 && !allGranted.every(s => selected.includes(s))) {
-    const merged = [...new Set([...allGranted, ...selected])];
-    updateCharacter({ unlockedDisciplines: merged });
+function CreationDisciplineList() {
+  /* Auto-include granted Disciplines after render; writing the character during render re-renders mid-pass */
+  useSignalEffect(() => {
+    const g = creationGrants(gameData.value, currentPlaybook.value, currentPredatorType.value, character.value);
+    const selected = character.value.unlockedDisciplines;
+    if (g && !g.allGranted.every(s => selected.includes(s))) {
+      updateCharacter({ unlockedDisciplines: [...new Set([...g.allGranted, ...selected])] });
+    }
+  });
+
+  const data = gameData.value;
+  const pb = currentPlaybook.value;
+  const pt = currentPredatorType.value;
+  const char = character.value;
+  if (!data || !pb) return <div class="vamp-placeholder">Select a Playbook first</div>;
+
+  const grants = creationGrants(data, pb, pt, char);
+  if (!grants) {
+    return (
+      <div class="vamp-disc-list">
+        <div class="vamp-disc-creation__hint">
+          Choose a patron bloodline first (in the Playbook step) to see available Disciplines.
+        </div>
+      </div>
+    );
   }
+  const { config, grantedSlugs, ptSlug, ptOverlaps, allGranted } = grants;
+  const selected = char.unlockedDisciplines;
+
+  /* Free picks beyond the granted ones. XP-bought access spends none and only leaves via its refund. */
+  const bought = new Set(char.purchases.flatMap(p => (p.type === 'discipline-access' ? [p.slug] : [])));
+  const optionSlugs = new Set(config.options.map(o => o.slug));
+  const userPickCap = Math.max(0, config.maxPicks - grantedSlugs.length);
+  const userPickCount = selected.filter(s => !allGranted.includes(s) && !bought.has(s) && optionSlugs.has(s)).length;
 
   /* Build the full options list: Playbook options + PT discipline if it doesn't overlap */
   const displayOptions = [...config.options];
@@ -568,13 +608,13 @@ function CreationDisciplineList() {
   }
 
   function toggle(slug: string) {
-    if (allGranted.includes(slug)) return;
+    if (allGranted.includes(slug) || bought.has(slug)) return;
     const current = [...selected];
     const idx = current.indexOf(slug);
     if (idx >= 0) {
       current.splice(idx, 1);
     } else {
-      if (current.length >= config.maxPicks + (ptSlug && !ptOverlaps ? 1 : 0)) return;
+      if (userPickCount >= userPickCap) return;
       current.push(slug);
     }
     /* Drop only the deselected Discipline's picks; keep selections for Disciplines that survive. */
@@ -607,11 +647,10 @@ function CreationDisciplineList() {
         if (!disc) return null;
         const isGranted = allGranted.includes(opt.slug);
         const isSelected = selected.includes(opt.slug);
-        const userPickCount = selected.filter(s => !allGranted.includes(s)).length;
-        const atMax = userPickCount >= config.maxPicks && !isSelected && !isGranted;
+        const atMax = userPickCount >= userPickCap && !isSelected && !isGranted;
         const discBP = effectiveDisciplineBP.value;
         const overlapBonus = ptSlug === opt.slug && ptOverlaps;
-        const freePowers = discBP + (overlapBonus ? 1 : 0);
+        const freePowers = bought.has(opt.slug) ? 0 : discBP + (overlapBonus ? 1 : 0);
 
         return (
           <DisciplineSection
@@ -622,6 +661,7 @@ function CreationDisciplineList() {
             creationToggle={{
               selected: isSelected || isGranted,
               granted: isGranted,
+              bought: bought.has(opt.slug),
               disabled: atMax,
               onToggle: () => toggle(opt.slug),
             }}
@@ -629,7 +669,7 @@ function CreationDisciplineList() {
         );
       })}
       <div class="vamp-disc-creation__count">
-        {selected.filter(s => !allGranted.includes(s)).length}/{Math.max(0, config.minRequired - grantedSlugs.length)} selected
+        {userPickCount}/{Math.max(0, config.minRequired - grantedSlugs.length)} selected
       </div>
     </div>
   );
@@ -646,31 +686,15 @@ function BuyModeDisciplineList() {
     char.pendingUpgrades.filter(u => u.type === 'discipline-access' && u.slug).map(u => u.slug!),
   );
 
-  function handleBuyAccess(slug: string) {
-    if (isExclusiveDiscipline(slug)) return;
-    const cost = disciplineAccessCost(slug);
-    const cur = character.value;
-    if (cur.xp < cost) return;
-    if (cur.unlockedDisciplines.includes(slug)
-      || cur.pendingUpgrades.some(u => u.type === 'discipline-access' && u.slug === slug)) return;
-    setXP(cur.xp - cost);
-    if (creationMode.value) {
-      updateCharacter({ unlockedDisciplines: [...character.value.unlockedDisciplines, slug] });
-    } else {
-      addPendingUpgrade({ type: 'discipline-access', slug, xpCost: cost });
+  async function handleBuyAccess(disc: Discipline) {
+    const immediate = creationMode.value;
+    if (await confirmSpend(disciplineAccessCost(disc.slug), <>unlock {disc.name}</>, !immediate)) {
+      buyDisciplineAccess(disc.slug, immediate);
     }
   }
 
   function handleBuyPower(powerName: string, level: number, disciplineSlug: string) {
-    const cost = powerXPCost(level, disciplineSlug);
-    const cur = character.value;
-    if (cur.xp < cost) return;
-    setXP(cur.xp - cost);
-    if (creationMode.value) {
-      learnPower(powerName);
-    } else {
-      addPendingUpgrade({ type: 'discipline-power', powerName, xpCost: cost });
-    }
+    void confirmBuyPower(powerName, level, disciplineSlug, creationMode.value);
   }
 
   return (
@@ -705,7 +729,7 @@ function BuyModeDisciplineList() {
               <button
                 class="vamp-btn vamp-btn--sm vamp-btn--buy"
                 disabled={isPending || char.xp < cost}
-                onClick={() => handleBuyAccess(disc.slug)}
+                onClick={() => void handleBuyAccess(disc)}
               >
                 {isPending ? 'Pending' : `${cost} XP${isStarting ? '' : ' (non-starting)'}`}
               </button>
@@ -733,15 +757,23 @@ export function DisciplinesTab() {
   const isEdit = editMode.value;
 
   function handleEditBuyPower(powerName: string, level: number, disciplineSlug: string) {
-    const cost = powerXPCost(level, disciplineSlug);
-    const cur = character.value;
-    if (cur.xp < cost) return;
-    setXP(cur.xp - cost);
-    addPendingUpgrade({ type: 'discipline-power', powerName, xpCost: cost });
+    void confirmBuyPower(powerName, level, disciplineSlug, false);
   }
 
   function handleEditAddPower(powerName: string) {
     learnPower(powerName);
+  }
+
+  /* An access bought tonight asks before refunding, as a bought Power's Remove does */
+  async function handleRemoveDiscipline(slug: string) {
+    const bought = character.value.purchases.find(p => p.type === 'discipline-access' && p.slug === slug);
+    if (bought) {
+      const blocker = refundBlocker(character.value, bought, gameData.value, creationMode.value);
+      if (blocker) { showToast(blocker, 'warning'); return; }
+      if (!(await confirmRefund(bought.xpCost))) return;
+    }
+    const blocker = removeDiscipline(slug);
+    if (blocker) showToast(blocker, 'warning');
   }
 
   return (
@@ -756,9 +788,6 @@ export function DisciplinesTab() {
       )}
       {disciplines.map(d => {
         const isStarting = startingDisciplineSlugs.value.has(d.slug);
-        const knownInDisc = d.powers.filter(p =>
-          character.value.knownPowers.includes(p.name)
-        ).length;
 
         return (
           <DisciplineSection
@@ -769,12 +798,8 @@ export function DisciplinesTab() {
               onAddPower: handleEditAddPower,
             } : undefined}
             onRemove={isEdit && !isStarting ? {
-              canRemove: knownInDisc === 0,
-              handler: () => {
-                updateCharacter({
-                  unlockedDisciplines: character.value.unlockedDisciplines.filter(s => s !== d.slug),
-                });
-              },
+              canRemove: !disciplineRemoveBlocker(character.value, d.slug, gameData.value),
+              handler: () => void handleRemoveDiscipline(d.slug),
             } : undefined}
           />
         );

@@ -3,12 +3,17 @@ import type { RollLogEntry } from './types';
 import { character } from '../state/character';
 import { activeCharacterId, activeCoterie, appendCoterieRoll } from '../state/persistence';
 import { stDashboardActive, stState } from '../state/stState';
+import { showToast } from '../state/toasts';
 
 const MAX_LOG = 50;
 
 /* Local log for solo (no-Coterie) play; in a Coterie the panel reads the shared list
-   instead. Newest-first. */
+   (plus unsharedRolls) instead. Newest-first. */
 export const rollLog = signal<RollLogEntry[]>([]);
+
+/* Own rolls the Coterie write dropped (offline, denied), shown in that Coterie's log on this device */
+export const unsharedRolls = signal<{ coterieId: string; entry: RollLogEntry }[]>([]);
+let warnedUnshared = false;
 
 function readLS(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -53,6 +58,16 @@ export function recordRoll(input: RollInput): void {
 
   /* One source per mode: shared log in a Coterie, local when solo. Keeping local empty
      in a Coterie stops its rolls leaking into the solo view if the character leaves. */
-  if (activeCoterie.value) void appendCoterieRoll(entry);
-  else rollLog.value = [entry, ...rollLog.value].slice(0, MAX_LOG);
+  const coterieId = activeCoterie.value;
+  if (!coterieId) {
+    rollLog.value = [entry, ...rollLog.value].slice(0, MAX_LOG);
+    return;
+  }
+  void appendCoterieRoll(entry).then(shared => {
+    if (shared) return;
+    unsharedRolls.value = [{ coterieId, entry }, ...unsharedRolls.value].slice(0, MAX_LOG);
+    if (warnedUnshared) return;
+    warnedUnshared = true;
+    showToast("Couldn't share that roll with your Coterie, so only you can see it in your Roll Log.", 'warning');
+  });
 }

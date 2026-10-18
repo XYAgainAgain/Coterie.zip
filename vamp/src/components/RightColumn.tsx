@@ -1,6 +1,7 @@
 /* Resizable right panel with drag handle. Ported from Deva's RightColumn. */
 
 import type { ComponentChildren } from 'preact';
+import { useEffect } from 'preact/hooks';
 import { signal, effect } from '@preact/signals';
 
 export const MIN_WIDTH = 280;
@@ -43,6 +44,20 @@ export function RightColumn({ children, class: extraClass }: { children: Compone
   const minimized = rightColumnMinimized.value;
   const width = minimized ? 32 : rightColumnWidth.value;
 
+  /* The drag clamp only runs mid-drag, so a shrinking window must re-clamp too */
+  useEffect(() => {
+    function clamp() {
+      const max = Math.max(MIN_WIDTH, rightColumnMaxWidth());
+      if (rightColumnWidth.value > max) rightColumnWidth.value = max;
+    }
+    window.addEventListener('resize', clamp);
+    return () => window.removeEventListener('resize', clamp);
+  }, []);
+
+  function restore() {
+    rightColumnMinimized.value = false;
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (minimized) return;
     e.preventDefault();
@@ -79,7 +94,9 @@ export function RightColumn({ children, class: extraClass }: { children: Compone
       style={{ width: `${width}px` }}
     >
       {minimized && (
-        <div class="vamp-right-col__mini-btn" onClick={() => { rightColumnMinimized.value = false; }}>
+        <div class="vamp-right-col__mini-btn" role="button" tabIndex={0} aria-label="Expand panel"
+          onClick={restore}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); restore(); } }}>
           <span class="vamp-right-col__mini-chevron">&#9666;</span>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { marked, type Token } from 'marked';
 import { STAT_NAMES } from './types';
-import type { StatName, Prerequisite } from './types';
+import type { StatName, Prerequisite, PrereqOption } from './types';
 
 const LINK_RE = /\[.*?\]\(\.\.\/disciplines\/([\w-]+)\.md\)/g;
 
@@ -28,19 +28,69 @@ export function parseStatString(raw: string): Record<StatName, number> {
 }
 
 const PREREQ_RE = /\*\(Requires:\s*(.+?)\)\*/g;
+const AND_RE = /\s*(?:,\s*(?:and\s+)?|\+|\band\b)\s*/gi;
+const OR_RE = /\s+or\s+/gi;
+
+/* Splits on separators outside **bold** names (Hale and Sound stays whole); each part keeps its offset */
+function splitOutsideBold(text: string, sep: RegExp): { part: string; start: number }[] {
+  const masked = text.replace(/\*\*.+?\*\*/g, m => '_'.repeat(m.length));
+  const parts: { part: string; start: number }[] = [];
+  let start = 0;
+  for (const m of masked.matchAll(sep)) {
+    parts.push({ part: text.slice(start, m.index), start });
+    start = m.index! + m[0].length;
+  }
+  parts.push({ part: text.slice(start), start });
+  return parts;
+}
+
+const unbold = (s: string) => s.replace(/\*+/g, '').trim();
+
+/* Unambiguous gates even after prose: "X access" or a wholly **bold** name */
+const isStrictGate = (raw: string) => {
+  const t = raw.trim();
+  return /^[A-Z][^*]*\s+access$/.test(unbold(t)) || /^\*\*[^*]+\*\*$/.test(t);
+};
 
 export function parsePrerequisites(body: string): Prerequisite[] {
   const prereqs: Prerequisite[] = [];
   for (const match of body.matchAll(PREREQ_RE)) {
     const text = match[1].trim();
-    if (text.toLowerCase().endsWith('access')) {
-      prereqs.push({ type: 'discipline', name: text.replace(/\s+access$/i, '').trim() });
-    } else {
-      prereqs.push({ type: 'power', name: text.replace(/\*+/g, '').trim() });
+    /* Prose may itself contain "and", so a condition runs on until a clause that's clearly a gate */
+    let condStart: number | null = null;
+    let condEnd = 0;
+    for (const { part: clause, start } of splitOutsideBold(text, AND_RE)) {
+      const rawOptions = splitOutsideBold(clause, OR_RE).map(o => o.part);
+      const options = rawOptions.map(unbold).filter(Boolean);
+      if (condStart !== null) {
+        if (!options.length || !rawOptions.every(isStrictGate)) { condEnd = start + clause.length; continue; }
+        prereqs.push({ type: 'condition', text: unbold(text.slice(condStart, condEnd)) });
+        condStart = null;
+      }
+      /* Power and Discipline names are capitalized, so lowercase prose is an in-fiction condition */
+      if (options.some(o => /^[a-z]/.test(o))) {
+        condStart = start;
+        condEnd = start + clause.length;
+        continue;
+      }
+      if (!options.length) continue;
+      prereqs.push({
+        type: 'anyOf',
+        options: options.map(o => /\s+access$/i.test(o)
+          ? { type: 'discipline', name: o.replace(/\s+access$/i, '').trim() }
+          : { type: 'power', name: o }),
+      });
     }
+    if (condStart !== null) prereqs.push({ type: 'condition', text: unbold(text.slice(condStart, condEnd)) });
   }
   return prereqs;
 }
+
+/* Name match used for prerequisites: case-insensitive, a leading The/A/An ignored */
+export const prereqKey = (name: string) => name.trim().replace(/^(?:the|an?)\s+/i, '').toLowerCase();
+
+export const prereqMet = (p: Prerequisite, has: (o: PrereqOption) => boolean) =>
+  p.type === 'condition' || p.options.some(has);
 
 export function parseHuntingStat(raw: string): StatName | null {
   const cleaned = raw.replace(/^\+/, '').trim();
@@ -219,8 +269,12 @@ export function resolveSnippetTokens(text: string, ctx: SnippetContext): string 
   return text.replace(TOKEN_RE, (_match, sign: string | undefined, inner: string) => {
     const resolved = resolveToken(inner, ctx);
     if (!sign) return resolved;
-    const num = resolved.replace(/\*\*/g, '').replace(/^[+\-−]/, '');
-    return `**${sign}${num}**`;
+    const n = Number(resolved.replace(/\*\*/g, '').replace(/^−/, '-'));
+    if (Number.isNaN(n)) return resolved;
+    /* The written sign applies to the value, so +{{x}} of −3 stays negative and −{{x}} of −3 flips */
+    const v = sign === '+' ? n : -n;
+    const negative = v < 0 || (v === 0 && sign !== '+');
+    return `**${negative ? (sign === '+' ? '-' : sign) : '+'}${Math.abs(v)}**`;
   });
 }
 

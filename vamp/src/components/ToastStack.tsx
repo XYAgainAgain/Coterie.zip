@@ -4,7 +4,7 @@ export function ToastStack() {
   const items = toasts.value;
 
   return (
-    <div class="vamp-toasts">
+    <div class="vamp-toasts" role="status" aria-live="polite">
       {items.map(toast => (
         <div
           key={toast.id}

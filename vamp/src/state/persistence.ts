@@ -85,18 +85,22 @@ export const activeCharacterId = signal<string | null>(null);
 export const characterList = signal<CharacterSummary[]>([]);
 export const activeCoterie = signal<string | null>(null);
 
-function stripMetadata(data: Record<string, unknown>): CharacterState {
+export function stripMetadata(data: Record<string, unknown>): CharacterState {
   const clean: Record<string, unknown> = {};
   for (const key of Object.keys(BLANK_CHARACTER) as (keyof CharacterState)[]) {
     clean[key] = key in data ? data[key] : structuredClone(BLANK_CHARACTER[key]);
   }
   if (Array.isArray(clean.touchstones)) {
-    clean.touchstones = (clean.touchstones as Record<string, unknown>[]).map(t => ({
-      name: t.name ?? '',
-      pronouns: t.pronouns ?? ['', ''],
-      ageBracket: t.ageBracket ?? '',
-      description: t.description ?? '',
-    }));
+    /* firestoreSafe turns sparse slots into null; blank them in place since Convictions pair by index */
+    clean.touchstones = (clean.touchstones as unknown[]).map(e => {
+      const t = (e && typeof e === 'object' ? e : {}) as Record<string, unknown>;
+      return {
+        name: t.name ?? '',
+        pronouns: t.pronouns ?? ['', ''],
+        ageBracket: t.ageBracket ?? '',
+        description: t.description ?? '',
+      };
+    });
   }
   if (Array.isArray(clean.xpTriggers)) {
     clean.xpTriggers = Array.from(clean.xpTriggers as unknown[], v => v === true);
@@ -115,18 +119,20 @@ function stripMetadata(data: Record<string, unknown>): CharacterState {
   /* Coerce items to the full shape, then heal dead references (orphaned/self/non-container
      containerId) and stale equip state so the UI never dereferences a missing container. */
   if (Array.isArray(clean.items)) {
-    const items = (clean.items as Record<string, unknown>[]).map(it => ({
-      id: typeof it.id === 'string' ? it.id : crypto.randomUUID(),
-      name: typeof it.name === 'string' ? it.name : '',
-      type: typeof it.type === 'string' ? it.type : 'Miscellaneous',
-      tags: Array.isArray(it.tags) ? it.tags : [],
-      description: typeof it.description === 'string' ? it.description : '',
-      qty: typeof it.qty === 'number' && it.qty > 0 ? it.qty : 1,
-      equipped: it.equipped === true,
-      isContainer: it.isContainer === true,
-      containerId: typeof it.containerId === 'string' ? it.containerId : null,
-    })) as Item[];
-    const containers = new Set(items.filter(i => i.isContainer).map(i => i.id));
+    const items = (clean.items as unknown[])
+      .filter((it): it is Record<string, unknown> => !!it && typeof it === 'object')
+      .map(it => ({
+        id: typeof it.id === 'string' ? it.id : crypto.randomUUID(),
+        name: typeof it.name === 'string' ? it.name : '',
+        type: typeof it.type === 'string' ? it.type : 'Miscellaneous',
+        tags: Array.isArray(it.tags) ? it.tags.filter(t => t && typeof t === 'object') : [],
+        description: typeof it.description === 'string' ? it.description : '',
+        qty: typeof it.qty === 'number' && it.qty > 0 ? it.qty : 1,
+        equipped: it.equipped === true,
+        isContainer: it.isContainer === true,
+        containerId: typeof it.containerId === 'string' ? it.containerId : null,
+      })) as Item[];
+    const containers = new Set(items.filter(isContainerItem).map(i => i.id));
     for (const it of items) {
       const cid = it.containerId;
       /* 'haven' is deliberately NOT valid here: Haven items live in the Coterie doc,
@@ -242,7 +248,8 @@ export async function loadCharacterList(): Promise<CharacterSummary[]> {
   }
 }
 
-let lastSavedJson = '';
+/* Per character, so a save finishing after a switch can't reset another sheet's baseline */
+const lastSavedJson = new Map<string, string>();
 
 /* Notes live in an owner-only subcollection, hidden from a consented ST who can read the parent. */
 function withoutNotes(state: CharacterState): Omit<CharacterState, 'notes'> {
@@ -278,7 +285,7 @@ async function reconcileNotes(id: string, uid: string, cloudAuthoritative: boole
 
   if (plan.adoptSubNotes) {
     character.value = { ...character.value, notes: subNotes };
-    lastSavedJson = JSON.stringify(character.value);
+    lastSavedJson.set(id, JSON.stringify(character.value));
     try {
       const rec = await idbGet<IDBCharacterRecord>('characters', id);
       if (rec) await idbPut('characters', { ...rec, notes: subNotes });
@@ -332,7 +339,7 @@ export async function loadCharacter(id: string): Promise<void> {
       pendCoterie(id, rec.coterieId ?? null);
       const state = stripMetadata(rec as unknown as Record<string, unknown>);
       localNotes = state.notes;
-      lastSavedJson = JSON.stringify(state);
+      lastSavedJson.set(id, JSON.stringify(state));
       character.value = state;
       activeCharacterId.value = id;
       idbTs = rec.updatedAt || 0;
@@ -355,7 +362,9 @@ export async function loadCharacter(id: string): Promise<void> {
 
     const raw = snap.data();
     const ts = fsTimestamp(raw);
-    const fsFresher = ts > idbTs || !loaded;
+    /* A fully synced local copy holds nothing the cloud lacks, so only a pending edit races
+       the timestamps (server time vs this device's clock, which can be skewed). */
+    const fsFresher = !loaded || !localPending || ts > idbTs;
     const uid = auth.currentUser?.uid ?? '';
 
     /* Consent lives outside the autosaved blob, so it isn't subject to the state
@@ -370,7 +379,7 @@ export async function loadCharacter(id: string): Promise<void> {
       /* Notes live in the subcollection, so the parent yields the blank default; keep the
          local copy until reconcileNotes settles which one wins. */
       if (localNotes && !('notes' in raw)) state.notes = localNotes;
-      lastSavedJson = JSON.stringify(state);
+      lastSavedJson.set(id, JSON.stringify(state));
       coterieId = raw.coterieId ?? null;
       pendCoterie(id, coterieId);
       character.value = state;
@@ -431,6 +440,7 @@ async function loadOwnCoterie(charId: string, coterieId: string | null, isCurren
 let warnedLocalSaveFail = false;
 let warnedLocalLoadFail = false;
 let warnedCloudSaveFail = false;
+let lastSaveStamp = 0;
 
 async function saveCharacter(
   snapshotId?: string,
@@ -446,11 +456,13 @@ async function saveCharacter(
   if (!id || !uid) return;
 
   const json = JSON.stringify(state);
-  if (json === lastSavedJson) return;
+  if (json === lastSavedJson.get(id)) return;
 
+  const newSlug = generateNameSlug(state.name);
+  /* Unique per save: the completion check below matches its own record by this stamp */
+  const stamp = lastSaveStamp = Math.max(Date.now(), lastSaveStamp + 1);
   try {
     const existing = await idbGet<IDBCharacterRecord>('characters', id);
-    const newSlug = generateNameSlug(state.name);
     await idbPut('characters', {
       ...state,
       id,
@@ -459,16 +471,11 @@ async function saveCharacter(
       slug: newSlug,
       public: existing?.public ?? !!coterieId,
       schemaVersion: existing?.schemaVersion ?? 1,
-      updatedAt: Date.now(),
+      updatedAt: stamp,
       pendingSync: true,
       stConsent: existing?.stConsent ?? null,
       stDeclined: existing?.stDeclined ?? null,
     } satisfies IDBCharacterRecord);
-
-    /* Sync member data to Coterie doc when character changes */
-    if (loadedCoterie) {
-      await syncMemberToCoterie(id, state, loadedCoterie, newSlug);
-    }
   } catch (err) {
     /* Warn once per session; the debounced save will keep retrying */
     if (!warnedLocalSaveFail) {
@@ -478,30 +485,32 @@ async function saveCharacter(
     console.error('[Persist] IDB save failed:', err);
   }
 
+  if (loadedCoterie) await syncMemberToCoterie(id, state, loadedCoterie, newSlug);
+
   try {
-    const slug = generateNameSlug(state.name);
     await setDoc(doc(db, 'characters', id), {
       ...firestoreSafe(withoutNotes(state)),
       ownerId: uid,
       coterieId,
-      slug,
+      slug: newSlug,
       public: !!coterieId,
       updatedAt: serverTimestamp(),
     }, { merge: true });
     if (notesUnreconciledId !== id) await writeNotesSub(id, uid, state.notes);
 
     /* Advance only once the cloud has it, so unmount/pagehide flushes retry a failed write */
-    lastSavedJson = json;
+    lastSavedJson.set(id, json);
 
     try {
       const rec = await idbGet<IDBCharacterRecord>('characters', id);
-      if (rec?.pendingSync) {
+      /* A newer overlapping save owns the record now; clearing its flag would hide an unsynced edit */
+      if (rec?.pendingSync && rec.updatedAt === stamp) {
         await idbPut('characters', { ...rec, pendingSync: false });
       }
     } catch {}
   } catch (err) {
-    /* IDB holds the edit (pendingSync) and the next save retries. Loud so a silently-stale
-       Coterie or ST dashboard is diagnosable from the console. */
+    /* Offline writes wait rather than reject, so this is a backend refusal (rules, bad data). The
+       edit stays pendingSync in IDB until the next edit or reload pushes it again. */
     console.warn('[Persist] Firestore save failed; edit kept locally:', err);
     if (!warnedCloudSaveFail) {
       warnedCloudSaveFail = true;
@@ -570,7 +579,7 @@ export async function createCharacter(initial: Partial<CharacterState> = {}): Pr
     console.warn('[Persist] Firestore create failed; character kept locally:', err);
   }
 
-  lastSavedJson = JSON.stringify(state);
+  lastSavedJson.set(ref.id, JSON.stringify(state));
   character.value = state;
   activeCharacterId.value = ref.id;
   activeStConsent.value = null;
@@ -579,9 +588,21 @@ export async function createCharacter(initial: Partial<CharacterState> = {}): Pr
   return ref.id;
 }
 
+/* The rules check the stored owner, so reading a character doc that was never created comes back
+   permission-denied rather than missing. Null means "no cloud copy" for one of our own sheets. */
+async function getOwnCharacterDoc(id: string) {
+  try {
+    return await getDoc(doc(db, 'characters', id));
+  } catch (err) {
+    if ((err as { code?: string }).code === 'permission-denied') return null;
+    throw err;
+  }
+}
+
 export async function deleteCharacter(id: string): Promise<void> {
   const uid = auth.currentUser?.uid;
-  const charSnap = await getDoc(doc(db, 'characters', id)).catch(() => null);
+  /* Undefined when the read failed some other way (offline), so the cloud delete is still attempted */
+  const charSnap = await getOwnCharacterDoc(id).catch(() => undefined);
 
   /* Clean up Coterie membership before deleting the character.
      Check IDB first so offline-created characters still get cleaned up. */
@@ -623,7 +644,7 @@ export async function deleteCharacter(id: string): Promise<void> {
 
   /* Cloud first and unguarded so a failure reaches the caller with notes and local intact.
      The rules deny deleting a missing doc, so a never-synced character skips it. */
-  if (charSnap?.exists() !== false) await deleteDoc(doc(db, 'characters', id));
+  if (charSnap !== null && charSnap?.exists() !== false) await deleteDoc(doc(db, 'characters', id));
   /* Subcollections don't cascade on parent delete, so drop the notes doc explicitly. */
   try { await deleteDoc(notesDoc(id)); } catch {}
   try { await idbDelete('characters', id); } catch {}
@@ -646,6 +667,13 @@ async function syncPending(): Promise<void> {
   const pending = records.filter(r => r.pendingSync && r.ownerId === uid);
   for (const rec of pending) {
     try {
+      /* Same conflict rule as loadCharacter: a newer cloud copy (another device's edit, notes
+         included) wins, so leave this record pending for loadCharacter to resolve. */
+      const cloud = await getOwnCharacterDoc(rec.id);
+      if (cloud?.exists() && fsTimestamp(cloud.data()) > (rec.updatedAt || 0)) continue;
+      /* Re-read so a save that landed during the read isn't overwritten by this older copy */
+      const latest = await idbGet<IDBCharacterRecord>('characters', rec.id);
+      if (!latest?.pendingSync || latest.updatedAt !== rec.updatedAt) continue;
       const state = stripMetadata(rec as unknown as Record<string, unknown>);
       await setDoc(doc(db, 'characters', rec.id), {
         ...firestoreSafe(withoutNotes(state)),
@@ -657,7 +685,10 @@ async function syncPending(): Promise<void> {
         updatedAt: serverTimestamp(),
       }, { merge: true });
       await writeNotesSub(rec.id, uid, state.notes);
-      await idbPut('characters', { ...rec, pendingSync: false, updatedAt: Date.now() });
+      const current = await idbGet<IDBCharacterRecord>('characters', rec.id);
+      if (current?.pendingSync && current.updatedAt === rec.updatedAt) {
+        await idbPut('characters', { ...current, pendingSync: false });
+      }
     } catch (err) {
       console.warn('[Persist] pending sync failed for', rec.id, err);
     }
@@ -797,10 +828,25 @@ export async function flushSave(): Promise<void> {
   await saveCharacter(id ?? undefined, state, coterie);
 }
 
-/* Tab close inside the 2s debounce window would drop the last edit; pagehide
-   is the last reliable hook (fires on mobile, unlike beforeunload). No-op
-   when nothing is pending thanks to the lastSavedJson dedup. */
-window.addEventListener('pagehide', () => { void flushSave(); });
+export function flushCoterieSave(): void {
+  if (coterieSaveTimer) { clearTimeout(coterieSaveTimer); coterieSaveTimer = null; }
+  void saveCoterie();
+}
+
+/* Debounced fields register here so pagehide pushes their drafts into the stores before saving */
+const leaveFlushes = new Set<() => void>();
+export function onLeaveFlush(flush: () => void): () => void {
+  leaveFlushes.add(flush);
+  return () => { leaveFlushes.delete(flush); };
+}
+
+/* Tab close inside a debounce window would drop the last edit; pagehide is the last reliable
+   hook (it fires on mobile, unlike beforeunload). Both saves no-op when nothing is pending. */
+window.addEventListener('pagehide', () => {
+  for (const flush of leaveFlushes) flush();
+  void flushSave();
+  flushCoterieSave();
+});
 
 /* Resolve /vamp/{code}/{slug} → character ID + ownership; owners skip the membership gate */
 export async function resolveCoterieCharacter(
@@ -853,11 +899,6 @@ export async function loadCharacterForViewing(
   if (!coterieSnap.exists()) throw new Error(`Coterie "${coterieCode}" not found`);
 
   const coterieData = coterieSnap.data();
-  const memberUids: string[] = coterieData.memberUids ?? [];
-  if (!memberUids.includes(uid)) {
-    throw new Error("Sorry, you don't have permission to peek at this sheet! Try another coffin.");
-  }
-
   const members: CoterieMember[] = coterieData.members ?? [];
   const member = members.find(m => m.slug === charSlug);
   if (!member) throw new Error(`No character "${charSlug}" found in this Coterie`);
@@ -866,8 +907,17 @@ export async function loadCharacterForViewing(
   if (!charSnap.exists()) throw new Error('Character document not found');
 
   const raw = charSnap.data();
-  const state = stripMetadata(raw);
   const isOwner = raw.ownerId === uid;
+  /* Same gate as resolveCoterieCharacter: owners skip it, members and a consented ST pass */
+  if (!isOwner) {
+    const isMember = (coterieData.memberUids as string[] ?? []).includes(uid);
+    const stConsented = (coterieData.storytellerUid ?? null) === uid
+      && consentMatchesSt((raw.stConsent as StConsent | undefined)?.uid, uid);
+    if (!isMember && !stConsented) {
+      throw new Error("Sorry, you don't have permission to peek at this sheet! Try another coffin.");
+    }
+  }
+  const state = stripMetadata(raw);
 
   return { state, coterieId: coterieCode, isOwner };
 }
@@ -891,6 +941,7 @@ export async function loadCharacterPublic(
 }
 
 let coterieUnsub: (() => void) | null = null;
+let coterieListenerRetry: ReturnType<typeof setTimeout> | null = null;
 
 const NO_DIRTY_FIELDS: ReadonlySet<CoterieOwnedField> = new Set();
 
@@ -965,15 +1016,26 @@ async function claimGift(gift: Gift, coterieId: string): Promise<void> {
   if (won) forceToast(giftRecipientToast(gift), 'success', 'Incoming!');
 }
 
+/* Clamp a requested give amount to a whole number within the stack; junk input gives 1. */
+export function clampGiftQty(amount: number, stackQty: number): number {
+  const n = Number.isFinite(amount) ? Math.floor(amount) : 1;
+  return Math.max(1, Math.min(n, stackQty));
+}
+
+/* The stack only shrinks after the gift write lands, so a second click in that gap would
+   queue a duplicate gift. */
+const givingItems = new Set<string>();
+
 /* Hand part or all of a stack to a Coterie-mate. Writes the gift to the shared queue
    first; only on success does the sender's stack shrink, so a failed write can't vanish it. */
 export async function giveItem(itemId: string, toCharacterId: string, amount: number): Promise<void> {
   const coterieId = activeCoterie.value;
   const fromId = activeCharacterId.value;
   if (!coterieId || !fromId) return;
+  if (givingItems.has(itemId)) return;
   const item = character.value.items.find(i => i.id === itemId);
   if (!item) return;
-  const qty = Math.max(1, Math.min(Math.floor(amount), item.qty));
+  const qty = clampGiftQty(amount, item.qty);
 
   const gift: Gift = {
     id: crypto.randomUUID(),
@@ -985,6 +1047,7 @@ export async function giveItem(itemId: string, toCharacterId: string, amount: nu
     createdAt: Date.now(),
   };
 
+  givingItems.add(itemId);
   try {
     const ref = doc(db, 'coteries', coterieId);
     await runTransaction(db, async (txn) => {
@@ -996,6 +1059,8 @@ export async function giveItem(itemId: string, toCharacterId: string, amount: nu
   } catch {
     forceToast('Could not hand that over right now. Try again?', 'warning');
     return;
+  } finally {
+    givingItems.delete(itemId);
   }
 
   /* Reparent a departing container's children first, or they'd strand pointing at a
@@ -1092,20 +1157,24 @@ export async function setMyInitiative(value: number | null): Promise<void> {
   } catch { /* Initiative write isn't worth a retry or a toast */ }
 }
 
-/* Append to the Coterie-shared log (newest-first, capped 50). Transaction so concurrent
-   rolls don't clobber; a dropped write is swallowed (the roller still saw the toast). */
-export async function appendCoterieRoll(entry: RollLogEntry): Promise<void> {
+/* Append to the Coterie-shared log (newest-first, capped 50) in a transaction so concurrent
+   rolls don't clobber. Resolves false when the roll didn't land, so the caller can keep it locally. */
+export async function appendCoterieRoll(entry: RollLogEntry): Promise<boolean> {
   const coterieId = activeCoterie.value;
-  if (!coterieId) return;
+  if (!coterieId) return false;
   try {
     const ref = doc(db, 'coteries', coterieId);
-    await runTransaction(db, async (txn) => {
+    return await runTransaction(db, async (txn) => {
       const snap = await txn.get(ref);
-      if (!snap.exists()) return;
+      if (!snap.exists()) return false;
       const rolls: RollLogEntry[] = snap.data().diceRolls ?? [];
       txn.update(ref, { diceRolls: [entry, ...rolls].slice(0, 50), updatedAt: serverTimestamp() });
+      return true;
     });
-  } catch { /* roll-log write isn't worth a retry or a toast */ }
+  } catch (err) {
+    console.warn('[Dice] Coterie roll write failed:', err);
+    return false;
+  }
 }
 
 /* Pull an item and its whole subtree out of the Haven. target is null (On You), 'stash',
@@ -1252,6 +1321,7 @@ let coterieLoadGen = 0;
 export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missing' | 'superseded'> {
   const gen = ++coterieLoadGen;
   if (coterieUnsub) { coterieUnsub(); coterieUnsub = null; }
+  if (coterieListenerRetry) { clearTimeout(coterieListenerRetry); coterieListenerRetry = null; }
 
   /* Unsaved local edits belong to the previous Coterie (if any); never carry them across. */
   clearCoterieDirty();
@@ -1270,18 +1340,37 @@ export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missin
   activeCoterie.value = coterieId;
   unloadedCoterie = null;
 
+  attachCoterieListener(coterieId, gen, false);
+  return 'loaded';
+}
+
+/* Firestore ends a listener on error (rules denial, network), so one delayed re-attach keeps
+   a transient failure from freezing the panel; a second failure tells the user. */
+function attachCoterieListener(coterieId: string, gen: number, retried: boolean): void {
   coterieUnsub = onSnapshot(doc(db, 'coteries', coterieId), snap => {
     console.log('[CoterieSync] snapshot pending=', snap.metadata.hasPendingWrites, 'dirty=', [...coterieDirtyFields.value], 'exists=', snap.exists());
     /* Skip local write echoes; only confirmed remote changes apply. */
     if (!snap.exists() || snap.metadata.hasPendingWrites) return;
     applyCoterie(snap.data(), coterieDirtyFields.value);
+  }, err => {
+    console.warn('[CoterieSync] listener failed:', err);
+    if (gen !== coterieLoadGen) return;
+    coterieUnsub = null;
+    if (retried) {
+      showToast('Lost the live connection to your Coterie. Reload to see updates from the others.', 'warning');
+      return;
+    }
+    coterieListenerRetry = setTimeout(() => {
+      coterieListenerRetry = null;
+      if (gen === coterieLoadGen && activeCoterie.value === coterieId) attachCoterieListener(coterieId, gen, true);
+    }, 30_000);
   });
-  return 'loaded';
 }
 
 export function stopCoterieListener() {
   coterieLoadGen++;
   if (coterieUnsub) { coterieUnsub(); coterieUnsub = null; }
+  if (coterieListenerRetry) { clearTimeout(coterieListenerRetry); coterieListenerRetry = null; }
   /* Clear the claim guard so a hung in-flight transaction on the old Coterie can't
      suppress gift processing after a switch. */
   claiming = false;
@@ -1390,6 +1479,9 @@ export async function createCoterie(initial: Partial<CoterieState> = {}): Promis
 export async function joinCoterie(rawCode: string): Promise<void> {
   const uid = auth.currentUser?.uid;
   const charId = activeCharacterId.value;
+  /* The uid lands in memberUids below, so the join must finish for this character even if
+     another character loads mid-join; the snapshot keeps that one's state out of its roster entry. */
+  const state = character.value;
   if (!uid || !charId) return;
 
   const coterieId = rawCode.trim().toUpperCase();
@@ -1404,12 +1496,13 @@ export async function joinCoterie(rawCode: string): Promise<void> {
   });
 
   activeCoterie.value = coterieId;
-  await loadCoterie(coterieId);
+  const result = await loadCoterie(coterieId);
+  if (result === 'missing') throw new Error(`No Coterie found with code "${coterieId}"`);
 
-  /* Write the roster entry and the character's association explicitly rather
-     than via saveCharacter, which dedups on character-state JSON (unchanged on a bare join) and would skip both. */
-  const slug = generateNameSlug(character.value.name);
-  await syncMemberToCoterie(charId, character.value, coterieId, slug);
+  /* Write the roster entry and the character's association explicitly: saveCharacter dedups
+     on state JSON, which a bare join leaves unchanged, so it would skip both. */
+  const slug = generateNameSlug(state.name);
+  await syncMemberToCoterie(charId, state, coterieId, slug);
   await setCharacterCoterie(charId, coterieId);
 }
 
@@ -1451,7 +1544,7 @@ export async function leaveCoterie(): Promise<void> {
   try {
     await setCharacterCoterie(charId, null);
   } catch (err) {
-    lastSavedJson = '';
+    lastSavedJson.delete(charId);
     throw err;
   }
 

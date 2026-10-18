@@ -1,6 +1,6 @@
 import { activeCoterie, activeCharacterId } from '../state/persistence';
 import { coterieState } from '../state/coterie';
-import { rollLog, rollLogCollapsed } from '../dice/rollLog';
+import { rollLog, rollLogCollapsed, unsharedRolls } from '../dice/rollLog';
 import { TIER_COLORS, FANGS_D } from '../dice/rollMove';
 import { giftDisplayName } from '../data/gifts';
 import type { RollLogEntry } from '../dice/types';
@@ -94,17 +94,26 @@ export function RollLogList({ entries, mine }: { entries: RollLogEntry[]; mine: 
 }
 
 export function RollLog() {
-  /* In a Coterie the shared list is the source of truth (it already holds this client's
-     own rolls); solo characters fall back to the local log. */
-  const entries = activeCoterie.value ? coterieState.value.diceRolls : rollLog.value;
+  /* In a Coterie the shared list is the source of truth, plus any own rolls it failed to take;
+     solo characters fall back to the local log. */
+  const coterieId = activeCoterie.value;
+  const unshared = unsharedRolls.value.filter(u => u.coterieId === coterieId).map(u => u.entry);
+  const entries = !coterieId ? rollLog.value
+    : unshared.length === 0 ? coterieState.value.diceRolls
+    : [...unshared, ...coterieState.value.diceRolls].sort((a, b) => b.ts - a.ts).slice(0, 50);
   const mine = activeCharacterId.value;
   const collapsed = rollLogCollapsed.value;
+  const toggle = () => { rollLogCollapsed.value = !collapsed; };
 
   return (
     <div class="vamp-roll-log">
       <div
         class={`vamp-roll-log__header ${collapsed ? '' : 'vamp-roll-log__header--open'}`}
-        onClick={() => { rollLogCollapsed.value = !collapsed; }}
+        role="button"
+        tabIndex={0}
+        aria-expanded={!collapsed}
+        onClick={toggle}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
       >
         <span class="vamp-stat__name">Roll Log</span>
       </div>

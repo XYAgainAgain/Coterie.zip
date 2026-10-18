@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'preact/hooks';
+import { useRef, useEffect, useId } from 'preact/hooks';
 import { activeDialog, closeDialog } from '../state/dialog';
 
 /* Singleton themed modal driven by activeDialog, mounted once near the app root.
@@ -11,6 +11,8 @@ export function VampDialog() {
   const prevFocus = useRef<HTMLElement | null>(null);
   const downOnBackdrop = useRef(false);
   const upOnBackdrop = useRef(false);
+  const titleId = useId();
+  const messageId = useId();
 
   useEffect(() => {
     const dlg = dlgRef.current;
@@ -46,6 +48,8 @@ export function VampDialog() {
       ref={dlgRef}
       class="vamp-dialog"
       tabIndex={-1}
+      aria-labelledby={req.opts.title ? titleId : undefined}
+      aria-describedby={messageId}
       onCancel={e => { e.preventDefault(); cancel(); }}
       onPointerDown={e => { downOnBackdrop.current = e.target === dlgRef.current; }}
       onPointerUp={e => { upOnBackdrop.current = e.target === dlgRef.current; }}
@@ -64,8 +68,8 @@ export function VampDialog() {
       }}
     >
       <div class="vamp-dialog__panel" key={req as unknown as string}>
-        {req.opts.title && <h2 class="vamp-dialog__title">{req.opts.title}</h2>}
-        <p class="vamp-dialog__message">{req.message}</p>
+        {req.opts.title && <h2 class="vamp-dialog__title" id={titleId}>{req.opts.title}</h2>}
+        <p class="vamp-dialog__message" id={messageId}>{req.message}</p>
         {isPrompt && (
           <input
             ref={inputRef}

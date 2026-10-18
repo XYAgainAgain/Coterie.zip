@@ -1,0 +1,73 @@
+import { describe, it, expect, vi } from 'vitest';
+import { signal } from '@preact/signals';
+
+vi.mock('../firebase', () => ({
+  db: {},
+  auth: { currentUser: null },
+  linkedEmail: signal<string | null>(null),
+  sendEmailLink: vi.fn(),
+}));
+vi.mock('firebase/firestore', () => ({
+  collection: vi.fn(), doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), setDoc: vi.fn(),
+  deleteDoc: vi.fn(), deleteField: vi.fn(), query: vi.fn(), where: vi.fn(),
+  serverTimestamp: vi.fn(), onSnapshot: vi.fn(), runTransaction: vi.fn(),
+}));
+
+import { stripMetadata, clampGiftQty } from '../state/persistence';
+import { emailLinkErrorMessage } from '../components/EmailLinkPrompt';
+
+describe('stripMetadata', () => {
+  it('blanks null touchstone slots in place so Convictions stay index-aligned', () => {
+    const state = stripMetadata({ touchstones: [{ name: 'Ana' }, null, { name: 'Cy' }] });
+    expect(state.touchstones.map(t => t.name)).toEqual(['Ana', '', 'Cy']);
+  });
+
+  it('drops null item slots instead of throwing', () => {
+    const state = stripMetadata({ items: [null, { id: 'a', name: 'Knife' }] });
+    expect(state.items.map(i => i.id)).toEqual(['a']);
+  });
+
+  it('keeps children of a bag that is a container only by its Container tag', () => {
+    const state = stripMetadata({
+      items: [
+        { id: 'bag', name: 'Bag', tags: [{ base: 'Container' }], isContainer: false },
+        { id: 'coin', name: 'Coin', containerId: 'bag' },
+      ],
+    });
+    expect(state.items.find(i => i.id === 'coin')?.containerId).toBe('bag');
+  });
+
+  it('still heals a child pointing at a non-container', () => {
+    const state = stripMetadata({
+      items: [
+        { id: 'rock', name: 'Rock' },
+        { id: 'coin', name: 'Coin', containerId: 'rock' },
+      ],
+    });
+    expect(state.items.find(i => i.id === 'coin')?.containerId).toBeNull();
+  });
+});
+
+describe('clampGiftQty', () => {
+  it('falls back to 1 for non-finite input', () => {
+    expect(clampGiftQty(NaN, 5)).toBe(1);
+    expect(clampGiftQty(Infinity, 5)).toBe(1);
+  });
+
+  it('floors and clamps to the stack', () => {
+    expect(clampGiftQty(2.7, 5)).toBe(2);
+    expect(clampGiftQty(9, 5)).toBe(5);
+    expect(clampGiftQty(0, 5)).toBe(1);
+  });
+});
+
+describe('emailLinkErrorMessage', () => {
+  it('maps known Firebase auth codes to readable copy', () => {
+    expect(emailLinkErrorMessage({ code: 'auth/too-many-requests' })).toMatch(/Too many tries/);
+    expect(emailLinkErrorMessage({ code: 'auth/invalid-email' })).not.toMatch(/auth\//);
+  });
+
+  it('never leaks a raw Firebase message for unknown errors', () => {
+    expect(emailLinkErrorMessage(new Error('Firebase: Error (auth/weird).'))).toBe('Failed to send email link.');
+  });
+});

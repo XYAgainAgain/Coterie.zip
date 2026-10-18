@@ -1,3 +1,10 @@
+import { buyAdvancedMove } from '../../state/purchases';
+import { confirmSpend } from '../confirmSpend';
+
+export async function confirmBuyAdvancedMove(name: string) {
+  if (await confirmSpend(5, <>unlock the 12+ result for <strong>{name}</strong></>)) buyAdvancedMove(name);
+}
+
 export function CollapsibleSection({ title, pill, onPillClick, defaultOpen, children }: {
   title: string;
   pill?: string;

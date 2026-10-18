@@ -1,6 +1,7 @@
 import { useSignal, useSignalEffect } from '@preact/signals';
-import { useRef, useEffect, useCallback } from 'preact/hooks';
+import { useRef, useEffect, useCallback, useId } from 'preact/hooks';
 import { debounce } from '../utils/debounce';
+import { onLeaveFlush } from '../state/persistence';
 
 const DEBOUNCE_MS = 3000;
 
@@ -42,7 +43,11 @@ export function EditableTextField({
     }, DEBOUNCE_MS)
   ).current;
 
-  useEffect(() => () => debouncedSave.cancel(), []);
+  /* Firefox fires no blur when the input is removed, so pending drafts flush on unmount and pagehide */
+  useEffect(() => {
+    const off = onLeaveFlush(debouncedSave.flush);
+    return () => { off(); debouncedSave.flush(); };
+  }, []);
 
   useSignalEffect(() => {
     if (!editing.value) {
@@ -51,14 +56,16 @@ export function EditableTextField({
     }
   });
 
-  useSignalEffect(() => {
-    if (editing.value && inputRef.current) {
+  /* After render, so the input exists by the time it's focused. */
+  const isEditing = editing.value;
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
       inputRef.current.focus();
       if (autoResize && inputRef.current instanceof HTMLTextAreaElement) {
         resizeTextarea(inputRef.current);
       }
     }
-  });
+  }, [isEditing]);
 
   const resizeTextarea = useCallback((el: HTMLTextAreaElement) => {
     el.style.height = 'auto';
@@ -105,12 +112,15 @@ export function EditableTextField({
   const isEmpty = !displayValue.trim();
   const Tag = multiline ? 'textarea' : 'input';
   const fieldClass = `vamp-editable ${className ?? ''}`;
+  const inputId = useId();
 
   if (editing.value) {
     return (
       <div class={fieldClass}>
-        {label && !hideLabel && <label class="vamp-editable__label">{label}</label>}
+        {label && !hideLabel && <label class="vamp-editable__label" for={inputId}>{label}</label>}
         <Tag
+          id={inputId}
+          aria-label={label}
           ref={(el: HTMLInputElement | HTMLTextAreaElement | null) => { inputRef.current = el; }}
           class="vamp-editable__input"
           value={draft.value}
@@ -130,10 +140,12 @@ export function EditableTextField({
       onDblClick={startEdit}
       role="button"
       tabIndex={0}
-      aria-label={label ? `${label}: double-click to edit` : 'Double-click to edit'}
-      onKeyDown={(e) => { if (e.key === 'Enter') startEdit(); }}
+      aria-label={`Edit ${label ? label.toLowerCase() : 'field'}: ${displayValue.trim() || 'empty'}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startEdit(); }
+      }}
     >
-      {label && !hideLabel && <label class="vamp-editable__label">{label}</label>}
+      {label && !hideLabel && <span class="vamp-editable__label">{label}</span>}
       {isEmpty ? (
         <span class="vamp-editable__placeholder">
           {placeholder || (label ? `Double-click to add ${label.toLowerCase()}...` : 'Double-click to edit...')}

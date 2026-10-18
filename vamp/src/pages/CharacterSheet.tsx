@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { debounce } from '../utils/debounce';
+import { useDisarm } from '../utils/useDisarm';
 import { preloadPortraits } from '../utils/preloadPortraits';
 import { SectionBox } from '../components/SectionBox';
 import { RightColumn } from '../components/RightColumn';
@@ -42,7 +43,7 @@ import {
 } from '../state/panel';
 import { showToast } from '../state/toasts';
 import { renderGameMarkdown, resolveSnippetTokens, type SnippetContext } from '../data/transforms';
-import { activeCharacterId, activeCoterie, loadCharacter, flushSave } from '../state/persistence';
+import { activeCharacterId, activeCoterie, loadCharacter, flushSave, onLeaveFlush } from '../state/persistence';
 import { creationMode, creationStep, stepComplete, STEP_ZONE } from '../state/creation';
 import { type TourZone } from '../state/tour';
 import {
@@ -64,16 +65,79 @@ const STAT_ORDER: StatName[] = ['Blood', 'Shadow', 'Resolve', 'Demeanor', 'Wits'
 type PipState = 'empty' | 'slashed' | 'filled' | 'confirm';
 const PIP_CYCLE: PipState[] = ['empty', 'slashed', 'filled', 'confirm'];
 
-function DualPhaseBox({ state, onAdvance, onReverse }: {
+/* Field saves land on the character they were typed into: unmount and pagehide flushes
+   can run after another character has loaded. */
+function charDebounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
+  const inner = debounce((owner: string | null, ...args: A) => {
+    if (owner === activeCharacterId.peek()) fn(...args);
+  }, ms);
+  const call = (...args: A) => inner(activeCharacterId.peek(), ...args);
+  return Object.assign(call, { flush: inner.flush, cancel: inner.cancel });
+}
+
+/* Firefox fires no blur when an input is removed, so pending field edits flush on unmount and pagehide */
+function useFlushOnLeave(...pending: { flush: () => void }[]) {
+  useEffect(() => {
+    const flushAll = () => { for (const p of pending) p.flush(); };
+    const off = onLeaveFlush(flushAll);
+    return () => { off(); flushAll(); };
+  }, []);
+}
+
+/* Keyboard and screen-reader twin of click/double-click activation on non-button elements. */
+function buttonProps(onActivate: () => void, label?: string) {
+  return {
+    role: 'button' as const,
+    tabIndex: 0,
+    'aria-label': label,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onActivate(); }
+    },
+  };
+}
+
+/* Keyboard twin of click (advance) and right-click (reverse) on interactive pips. */
+function pipKeyDown(onAdvance: () => void, onReverse?: (e: Event) => void) {
+  return (e: KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAdvance(); }
+    else if (onReverse && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); onReverse(e); }
+  };
+}
+
+/* Harm and Humanity remount on every change (keyed on the stored values), which would drop
+   keyboard focus; the remounted row puts it back on the same pip. */
+let pendingPipFocus: { row: string; index: number; at: number } | null = null;
+
+function markPipFocus(row: string, index: number) {
+  pendingPipFocus = { row, index, at: performance.now() };
+}
+
+function useRestorePipFocus(row: string, rootRef: { current: HTMLElement | null }) {
+  useEffect(() => {
+    const pending = pendingPipFocus;
+    if (!pending || pending.row !== row) return;
+    pendingPipFocus = null;
+    if (performance.now() - pending.at > 500) return;
+    const { index } = pending;
+    rootRef.current?.querySelectorAll<HTMLElement>('.vamp-pip')[index]?.focus();
+  }, []);
+}
+
+function DualPhaseBox({ state, label, onAdvance, onReverse }: {
   state: PipState;
+  label: string;
   onAdvance: () => void;
   onReverse: (e: Event) => void;
 }) {
   return (
     <div
       class={`vamp-pip vamp-pip--${state}`}
+      role="button"
+      tabIndex={0}
+      aria-label={label}
       onClick={onAdvance}
       onContextMenu={onReverse}
+      onKeyDown={pipKeyDown(onAdvance, onReverse)}
     >
       {state === 'confirm' && <span class="vamp-pip__confirm">?</span>}
     </div>
@@ -93,6 +157,8 @@ function useDualPhase(initial: PipState[]) {
 
   function reverse(i: number, e: Event): PipState[] {
     e.preventDefault();
+    /* Empty is the floor: wrapping to the unsaved confirm state would desync the tracker. */
+    if (boxes.value[i] === 'empty') return boxes.value;
     const next = [...boxes.value];
     const idx = PIP_CYCLE.indexOf(next[i]);
     next[i] = PIP_CYCLE[(idx - 1 + PIP_CYCLE.length) % PIP_CYCLE.length];
@@ -103,10 +169,11 @@ function useDualPhase(initial: PipState[]) {
   return { boxes, advance, reverse };
 }
 
-function DualPhasePips({ boxes, advance, reverse }: {
+function DualPhasePips({ boxes, advance, reverse, label }: {
   boxes: PipState[];
   advance: (i: number) => void;
   reverse: (i: number, e: Event) => void;
+  label: (i: number, state: PipState) => string;
 }) {
   return (
     <>
@@ -114,6 +181,7 @@ function DualPhasePips({ boxes, advance, reverse }: {
         <DualPhaseBox
           key={i}
           state={s}
+          label={label(i, s)}
           onAdvance={() => advance(i)}
           onReverse={(e) => reverse(i, e)}
         />
@@ -122,23 +190,32 @@ function DualPhasePips({ boxes, advance, reverse }: {
   );
 }
 
-function ClickPipRow({ value, count, onChange, muted, droplet }: {
+function ClickPipRow({ value, count, onChange, muted, droplet, label }: {
   value: number;
   count: number;
   onChange?: (n: number) => void;
   muted?: boolean;
   droplet?: boolean;
+  label: string;
 }) {
   const shape = droplet ? 'vamp-pip--droplet' : 'vamp-pip--round';
   return (
     <>
-      {Array.from({ length: count }, (_, i) => (
-        <div
-          key={i}
-          class={`vamp-pip ${shape} vamp-pip--small ${i < value ? 'vamp-pip--filled' : ''} ${muted ? 'vamp-pip--muted' : ''}`}
-          onClick={() => onChange?.(i < value ? i : i + 1)}
-        />
-      ))}
+      {Array.from({ length: count }, (_, i) => {
+        const target = i < value ? i : i + 1;
+        const set = () => onChange?.(target);
+        return (
+          <div
+            key={i}
+            class={`vamp-pip ${shape} vamp-pip--small ${i < value ? 'vamp-pip--filled' : ''} ${muted ? 'vamp-pip--muted' : ''} ${onChange ? '' : 'vamp-pip--locked'}`}
+            onClick={onChange ? set : undefined}
+            role={onChange ? 'button' : undefined}
+            tabIndex={onChange ? 0 : undefined}
+            aria-label={onChange ? `Set ${label} to ${target}` : undefined}
+            onKeyDown={onChange ? pipKeyDown(set) : undefined}
+          />
+        );
+      })}
     </>
   );
 }
@@ -182,7 +259,7 @@ function HungerTracker({ canRoll }: { canRoll?: boolean }) {
       <div class="vamp-vital-row">
         <div class={`vamp-pip-row ${warn ? `vamp-pip-row--hunger-${warn}` : ''}`}>
           <span class="vamp-hunger-pips">
-            <ClickPipRow value={hunger} count={5} onChange={setHunger} droplet />
+            <ClickPipRow value={hunger} count={5} onChange={setHunger} droplet label="Hunger" />
           </span>
           <span class="vamp-tracker-label">{hunger}/5</span>
         </div>
@@ -210,7 +287,7 @@ function BPTracker({ canRoll }: { canRoll?: boolean }) {
     <div>
       <div class="vamp-vital-row">
         <div class="vamp-pip-row">
-          <ClickPipRow value={bp} count={5} onChange={isEdit ? setBP : undefined} droplet />
+          <ClickPipRow value={bp} count={5} onChange={isEdit ? setBP : undefined} droplet label="Blood Potency" />
           <span class="vamp-tracker-label">BP {bp}</span>
           {isEdit && (
             <span class="vamp-tracker-adj">
@@ -251,6 +328,8 @@ function HumanityTracker({ canRoll }: { canRoll?: boolean }) {
   /* Filled pips = Humanity; Stains = crossed pips, label shows Humanity. */
   const stains = Math.min(char.stains, 10 - humanity);
   const stainLabel = stains > 0 ? ` (${stains} Stain${stains > 1 ? 's' : ''})` : '';
+  const rowRef = useRef<HTMLDivElement>(null);
+  useRestorePipFocus('humanity', rowRef);
 
   function addStain() {
     const outcome = applyStain(humanity, char.stains);
@@ -262,14 +341,22 @@ function HumanityTracker({ canRoll }: { canRoll?: boolean }) {
 
   return (
     <div class="vamp-vital-row">
-      <div class={`vamp-pip-row ${canRoll ? 'vamp-pip-row--humanity' : ''}`}>
+      <div class={`vamp-pip-row ${canRoll ? 'vamp-pip-row--humanity' : ''}`} ref={rowRef}>
         {Array.from({ length: 10 }, (_, i) => {
           const state: PipState = i < humanity ? 'filled' : i < humanity + stains ? 'slashed' : 'empty';
+          const target = i < humanity ? i : i + 1;
+          const set = () => setHumanity(target, char.stains);
           return (
             <div
               key={i}
               class={`vamp-pip vamp-pip--${state} ${isEdit ? '' : 'vamp-pip--locked'}`}
-              onClick={isEdit ? () => setHumanity(i < humanity ? i : i + 1, char.stains) : undefined}
+              onClick={isEdit ? set : undefined}
+              role={isEdit ? 'button' : undefined}
+              tabIndex={isEdit ? 0 : undefined}
+              aria-label={isEdit ? `Set Humanity to ${target}` : undefined}
+              onKeyDown={isEdit
+                ? pipKeyDown(() => { markPipFocus('humanity', i); set(); })
+                : undefined}
             />
           );
         })}
@@ -284,6 +371,10 @@ function HumanityTracker({ canRoll }: { canRoll?: boolean }) {
     </div>
   );
 }
+
+const HARM_STATE_NAMES: Record<PipState, string> = {
+  empty: 'unharmed', slashed: 'Superficial', filled: 'Aggravated', confirm: 'clear?',
+};
 
 function HarmTracker({ hp, canRoll }: { hp: number; canRoll?: boolean }) {
   const char = character.value;
@@ -314,6 +405,7 @@ function HarmTracker({ hp, canRoll }: { hp: number; canRoll?: boolean }) {
   const sup = boxes.value.filter(s => s === 'slashed').length;
 
   const rootRef = useRef<HTMLDivElement>(null);
+  useRestorePipFocus('harm', rootRef);
   const cols = useSignal(hp);
   const compact = useSignal(false);
   useEffect(() => {
@@ -339,7 +431,12 @@ function HarmTracker({ hp, canRoll }: { hp: number; canRoll?: boolean }) {
   return (
     <div ref={rootRef}>
       <div class="vamp-pip-row vamp-pip-row--harm" style={{ '--harm-cols': String(cols.value) }}>
-        <DualPhasePips boxes={boxes.value} advance={advance} reverse={reverse} />
+        <DualPhasePips
+          boxes={boxes.value}
+          advance={(i) => { markPipFocus('harm', i); advance(i); }}
+          reverse={(i, e) => { markPipFocus('harm', i); reverse(i, e); }}
+          label={(i, s) => `Harm box ${i + 1}: ${HARM_STATE_NAMES[s]}`}
+        />
       </div>
       {/* Button + shield-pips overlay the box (absolute), so Armor never grows its height. */}
       {(canHeal || armor.total > 0) && (
@@ -371,7 +468,7 @@ function XPTracker() {
   return (
     <div>
       <div class="vamp-pip-row">
-        <ClickPipRow value={char.xp} count={10} onChange={setXP} />
+        <ClickPipRow value={char.xp} count={10} onChange={setXP} label="XP" />
         <span class="vamp-tracker-label">{char.xp}/10</span>
       </div>
       <div class="vamp-xp-triggers">
@@ -381,7 +478,11 @@ function XPTracker() {
             <input
               type="checkbox"
               checked={char.xpTriggers[i] ?? false}
-              onChange={() => fireXPTrigger(i)}
+              onChange={(e) => {
+                /* Triggers fire once per session; unticking changes no state, so nothing re-renders the box */
+                if (char.xpTriggers[i]) { e.currentTarget.checked = true; return; }
+                fireXPTrigger(i);
+              }}
             />
             {/* Rendered markdown from my own verified JSON parsers (trusted content) */}
             {' '}<span dangerouslySetInnerHTML={{ __html: renderGameMarkdown(trigger) }} />
@@ -392,26 +493,28 @@ function XPTracker() {
   );
 }
 
+const DEBT_STATE_NAMES = { empty: 'open', slashed: 'Invoked', filled: 'Cashed In' } as const;
+
 function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
   const d = character.value.debts.find(x => x.id === debtId);
-  if (!d) return null;
 
   const isEdit = editMode.value;
   const confirming = useSignal(false);
+  useDisarm(confirming);
   const editingField = useSignal<'who' | 'text' | null>(null);
-  const whoDraft = useSignal(d.who);
-  const textDraft = useSignal(d.text);
-  const whoSaved = useRef(d.who);
-  const textSaved = useRef(d.text);
+  const whoDraft = useSignal(d?.who ?? '');
+  const textDraft = useSignal(d?.text ?? '');
+  const whoSaved = useRef(d?.who ?? '');
+  const textSaved = useRef(d?.text ?? '');
 
   const debouncedWho = useRef(
-    debounce((val: string) => { whoSaved.current = val; updateDebt(debtId, { who: val }); }, 3000)
+    charDebounce((val: string) => { whoSaved.current = val; updateDebt(debtId, { who: val }); }, 3000)
   ).current;
   const debouncedText = useRef(
-    debounce((val: string) => { textSaved.current = val; updateDebt(debtId, { text: val }); }, 3000)
+    charDebounce((val: string) => { textSaved.current = val; updateDebt(debtId, { text: val }); }, 3000)
   ).current;
 
-  useEffect(() => () => { debouncedWho.cancel(); debouncedText.cancel(); }, []);
+  useFlushOnLeave(debouncedWho, debouncedText);
 
   useEffect(() => {
     if (!editMode.value) {
@@ -420,6 +523,8 @@ function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
       editingField.value = null;
     }
   }, [editMode.value]);
+
+  if (!d) return null;
 
   if (!editingField.value) {
     whoDraft.value = d.who;
@@ -471,19 +576,30 @@ function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
     if (e.key === 'Escape') cancelField();
   }
 
+  const who = d.who || 'unnamed';
+  const editKeys = (field: 'who' | 'text') => isEdit
+    ? buttonProps(() => { editingField.value = field; }, `Edit ${field === 'who' ? 'who' : 'what for'}: ${(field === 'who' ? d.who : d.text) || 'empty'}`)
+    : {};
+
   return (
     <div class="vamp-debt">
       <div
         class={`vamp-pip vamp-pip--${confirming.value ? 'confirm' : d.state} ${guarded ? 'vamp-pip--muted' : ''}`}
+        role="button"
+        tabIndex={0}
+        aria-label={`Debt with ${who}: ${DEBT_STATE_NAMES[d.state]}${confirming.value ? ', press again to confirm' : ''}`}
         onClick={handleAdvance}
         onContextMenu={handleReverse}
+        onKeyDown={pipKeyDown(handleAdvance, handleReverse)}
+        onBlur={() => { confirming.value = false; }}
       >
-        {confirming.value && <span class="vamp-pip__confirm">?</span>}
+        {confirming.value && <span class="vamp-pip__confirm" aria-hidden="true">?</span>}
       </div>
       <span class="vamp-debt__body">
         {editingField.value === 'who' ? (
           <input
             class="vamp-debt__edit-input vamp-debt__edit-input--who"
+            aria-label="Who"
             value={whoDraft.value}
             autoFocus
             onInput={(e) => {
@@ -498,11 +614,13 @@ function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
           <span
             class={`vamp-debt__who ${d.state === 'filled' ? 'vamp-debt__who--cashed' : ''}`}
             onDblClick={() => { if (isEdit) editingField.value = 'who'; }}
+            {...editKeys('who')}
           >{d.who || '(name)'}</span>
         )}
         {editingField.value === 'text' ? (
           <input
             class="vamp-debt__edit-input"
+            aria-label="What for"
             value={textDraft.value}
             autoFocus
             onInput={(e) => {
@@ -517,6 +635,7 @@ function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
           <span
             class={`vamp-debt__text ${d.state === 'filled' ? 'vamp-debt__text--cashed' : ''}`}
             onDblClick={() => { if (isEdit) editingField.value = 'text'; }}
+            {...editKeys('text')}
           >{d.text || '(description)'}</span>
         )}
       </span>
@@ -524,7 +643,7 @@ function DebtEntry({ debtId, guarded }: { debtId: string; guarded?: boolean }) {
         <button
           class="vamp-debt__remove"
           onClick={() => removeDebt(debtId)}
-          aria-label="Remove debt"
+          aria-label={`Remove debt with ${who}`}
         >&times;</button>
       )}
     </div>
@@ -535,6 +654,7 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
   const who = useSignal('');
   const text = useSignal('');
   const done = useSignal(false);
+  const textRef = useRef<HTMLInputElement>(null);
 
   function save() {
     if (done.value) return;
@@ -551,6 +671,10 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
     onDone();
   }
 
+  /* Firefox fires no blur on removal, so leaving edit mode mid-entry saves here instead */
+  const owner = useRef(activeCharacterId.peek());
+  useEffect(() => () => { if (owner.current === activeCharacterId.peek()) save(); }, []);
+
   return (
     <div class="vamp-debt vamp-debt--new">
       <div class="vamp-pip vamp-pip--empty" />
@@ -558,17 +682,20 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
         <input
           class="vamp-debt__edit-input vamp-debt__edit-input--who"
           placeholder="Who?"
+          aria-label="Who"
           value={who.value}
           autoFocus
           onInput={(e) => { who.value = (e.target as HTMLInputElement).value; }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') save();
+            if (e.key === 'Enter') textRef.current?.focus();
             if (e.key === 'Escape') cancel();
           }}
         />
         <input
+          ref={textRef}
           class="vamp-debt__edit-input"
           placeholder="What for?"
+          aria-label="What for"
           value={text.value}
           onInput={(e) => { text.value = (e.target as HTMLInputElement).value; }}
           onBlur={save}
@@ -657,7 +784,12 @@ function SplitCycleButton({ state }: { state: 'off' | 'reflowing' | 'split-butto
   );
 }
 
-function TabBar({ tabs, selected, onSelect, showSplitButton, rowClass }: {
+type Pane = 'a' | 'b';
+const tabId = (pane: Pane, tab: ContentTab) => `vamp-tab-${pane}-${tab}`;
+const panelId = (pane: Pane) => `vamp-tabpanel-${pane}`;
+
+function TabBar({ pane, tabs, selected, onSelect, showSplitButton, rowClass }: {
+  pane: Pane;
   tabs: typeof CONTENT_TAB_DEFS;
   selected: ContentTab;
   onSelect: (tab: ContentTab) => void;
@@ -675,8 +807,10 @@ function TabBar({ tabs, selected, onSelect, showSplitButton, rowClass }: {
         {tabs.map(tab => (
           <button
             key={tab.id}
+            id={tabId(pane, tab.id)}
             role="tab"
             aria-selected={selected === tab.id}
+            aria-controls={panelId(pane)}
             aria-label={tab.label}
             class={`vamp-tabs__tab ${selected === tab.id ? 'vamp-tabs__tab--active' : ''}`}
             onClick={() => onSelect(tab.id)}
@@ -701,27 +835,27 @@ function SplitTabBar({ tabs, paneA, paneB, merged }: {
 }) {
   return (
     <div class="vamp-tabs__bar-row vamp-tabs__bar-row--sb">
-      <nav class="vamp-tabs__bar vamp-tabs__bar--sb" role="tablist">
+      <nav class="vamp-tabs__bar vamp-tabs__bar--sb" aria-label="Content tabs">
         {tabs.map(tab => {
           const isA = paneA === tab.id;
           const isB = paneB === tab.id;
           return (
             <div
               key={tab.id}
-              role="tab"
-              aria-selected={isA || isB}
               class={`vamp-tabs__tab vamp-split-tab ${isA ? 'vamp-split-tab--a' : ''} ${isB ? 'vamp-split-tab--b' : ''}`}
             >
-              <span class="vamp-tabs__label--full">{tab.label}</span>
+              <span class="vamp-tabs__label--full" aria-hidden="true">{tab.label}</span>
               <span class="vamp-tabs__label--short" aria-hidden="true">{tab.short}</span>
               <button
                 class="vamp-split-tab__half vamp-split-tab__half--a"
+                aria-pressed={isA}
                 aria-label={`${tab.label} in left pane`}
                 title={`${tab.label} → left pane`}
                 onClick={() => setPaneTab('a', tab.id)}
               />
               <button
                 class="vamp-split-tab__half vamp-split-tab__half--b"
+                aria-pressed={isB}
                 aria-label={`${tab.label} in right pane`}
                 title={`${tab.label} → right pane`}
                 onClick={() => setPaneTab('b', tab.id)}
@@ -735,19 +869,29 @@ function SplitTabBar({ tabs, paneA, paneB, merged }: {
   );
 }
 
-function TabPanels({ selected, isViewing, paneClass }: {
+/* withTabs: a TabBar for this pane exists to label the panel; the split-button bar has none.
+   hosts limits which tab trees mount here, so split panes never duplicate one. */
+function TabPanels({ pane, selected, isViewing, paneClass, withTabs, hosts }: {
+  pane: Pane;
   selected: ContentTab;
   isViewing: boolean;
   paneClass?: string;
+  withTabs: boolean;
+  hosts?: (tab: ContentTab) => boolean;
 }) {
   const show = (tab: ContentTab) => (selected === tab ? undefined : 'none');
+  const has = (tab: ContentTab) => !hosts || hosts(tab);
+  const label = CONTENT_TAB_DEFS.find(t => t.id === selected)?.label ?? selected;
+  const a11y = withTabs
+    ? { id: panelId(pane), role: 'tabpanel' as const, 'aria-labelledby': tabId(pane, selected) }
+    : { role: 'region' as const, 'aria-label': `${pane === 'a' ? 'Left' : 'Right'} pane: ${label}` };
   return (
-    <div class={`vamp-tabs__panel ${paneClass ?? ''}`} role="tabpanel">
-      <div style={{ display: show('vitals') }}><VitalsTab /></div>
-      <div style={{ display: show('disciplines') }}><DisciplinesTab /></div>
-      <div style={{ display: show('possessions') }}><PossessionsTab /></div>
-      <div style={{ display: show('clocks') }}><ClocksDebtsTab /></div>
-      {!isViewing && <div class="vamp-tab-pane--fill" style={{ display: show('notebook') }}><NotebookTab /></div>}
+    <div class={`vamp-tabs__panel ${paneClass ?? ''}`} {...a11y}>
+      {has('vitals') && <div key="vitals" style={{ display: show('vitals') }}><VitalsTab /></div>}
+      {has('disciplines') && <div key="disciplines" style={{ display: show('disciplines') }}><DisciplinesTab /></div>}
+      {has('possessions') && <div key="possessions" style={{ display: show('possessions') }}><PossessionsTab /></div>}
+      {has('clocks') && <div key="clocks" style={{ display: show('clocks') }}><ClocksDebtsTab /></div>}
+      {!isViewing && has('notebook') && <div key="notebook" class="vamp-tab-pane--fill" style={{ display: show('notebook') }}><NotebookTab /></div>}
     </div>
   );
 }
@@ -774,7 +918,7 @@ function ContentTabs() {
       || (splitMode.value === 'reflowing' && splitRightTab.value === normalizedA)) {
       splitRightTab.value = normalizedA === 'disciplines' ? 'vitals' : 'disciplines';
     }
-  }, [tabs.length, mode]);
+  }, [tabs.length, mode, activeContentTab.value, splitRightTab.value]);
 
   const merged = mode === 'split-button' && paneA === paneB;
   const splitContainerRef = useRef<HTMLDivElement>(null);
@@ -806,11 +950,33 @@ function ContentTabs() {
     target.setPointerCapture(e.pointerId);
   }
 
+  function onDividerKeyDown(e: KeyboardEvent) {
+    const step = { ArrowLeft: -0.02, ArrowRight: 0.02, Home: -1, End: 1 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    splitRatio.value = Math.min(0.67, Math.max(0.33, splitRatio.value + step));
+  }
+
+  const divider = (
+    <div
+      class="vamp-tabs__divider"
+      role="separator"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label="Resize panes"
+      aria-valuemin={33}
+      aria-valuemax={67}
+      aria-valuenow={Math.round(splitRatio.value * 100)}
+      onPointerDown={onDividerPointerDown}
+      onKeyDown={onDividerKeyDown}
+    />
+  );
+
   if (mode === 'off') {
     return (
       <div class="vamp-tabs">
-        <TabBar tabs={tabs} selected={paneA} onSelect={tab => setPaneTab('a', tab)} showSplitButton />
-        <TabPanels selected={paneA} isViewing={isViewing} />
+        <TabBar pane="a" tabs={tabs} selected={paneA} onSelect={tab => setPaneTab('a', tab)} showSplitButton />
+        <TabPanels pane="a" withTabs selected={paneA} isViewing={isViewing} />
       </div>
     );
   }
@@ -819,31 +985,34 @@ function ContentTabs() {
     return (
       <div class="vamp-tabs vamp-tabs--merged">
         <SplitTabBar tabs={tabs} paneA={paneA} paneB={paneB} merged />
-        <TabPanels selected={paneA} isViewing={isViewing} />
+        <TabPanels pane="a" withTabs={false} selected={paneA} isViewing={isViewing} />
       </div>
     );
   }
 
   const splitVars = `--split-left: ${splitRatio.value}fr; --split-right: ${1 - splitRatio.value}fr`;
+  /* Pane B mounts only its own tab; pane A keeps the rest warm behind display: none */
+  const hostsA = (tab: ContentTab) => tab !== paneB;
+  const hostsB = (tab: ContentTab) => tab === paneB;
 
   if (mode === 'split-button') {
     return (
       <div class="vamp-tabs vamp-tabs--split vamp-tabs--split-button" ref={splitContainerRef} style={splitVars}>
         <SplitTabBar tabs={tabs} paneA={paneA} paneB={paneB} merged={false} />
-        <div class="vamp-tabs__divider" onPointerDown={onDividerPointerDown} />
-        <TabPanels selected={paneA} isViewing={isViewing} paneClass="vamp-tabs__panel--a" />
-        <TabPanels selected={paneB} isViewing={isViewing} paneClass="vamp-tabs__panel--b" />
+        {divider}
+        <TabPanels pane="a" withTabs={false} selected={paneA} isViewing={isViewing} paneClass="vamp-tabs__panel--a" hosts={hostsA} />
+        <TabPanels pane="b" withTabs={false} selected={paneB} isViewing={isViewing} paneClass="vamp-tabs__panel--b" hosts={hostsB} />
       </div>
     );
   }
 
   return (
     <div class="vamp-tabs vamp-tabs--split" ref={splitContainerRef} style={splitVars}>
-      <TabBar tabs={tabs} selected={paneA} onSelect={tab => setPaneTab('a', tab)} rowClass="vamp-tabs__bar-row--a" />
-      <TabBar tabs={tabs} selected={paneB} onSelect={tab => setPaneTab('b', tab)} showSplitButton rowClass="vamp-tabs__bar-row--b" />
-      <div class="vamp-tabs__divider" onPointerDown={onDividerPointerDown} />
-      <TabPanels selected={paneA} isViewing={isViewing} paneClass="vamp-tabs__panel--a" />
-      <TabPanels selected={paneB} isViewing={isViewing} paneClass="vamp-tabs__panel--b" />
+      <TabBar pane="a" tabs={tabs} selected={paneA} onSelect={tab => setPaneTab('a', tab)} rowClass="vamp-tabs__bar-row--a" />
+      <TabBar pane="b" tabs={tabs} selected={paneB} onSelect={tab => setPaneTab('b', tab)} showSplitButton rowClass="vamp-tabs__bar-row--b" />
+      {divider}
+      <TabPanels pane="a" withTabs selected={paneA} isViewing={isViewing} paneClass="vamp-tabs__panel--a" hosts={hostsA} />
+      <TabPanels pane="b" withTabs selected={paneB} isViewing={isViewing} paneClass="vamp-tabs__panel--b" hosts={hostsB} />
     </div>
   );
 }
@@ -910,6 +1079,7 @@ function ClocksDebtsTab() {
                 gradient
                 onFill={() => {}}
                 onUnfill={() => {}}
+                readOnly
               />
               {demoPulse.value && (
                 <div class="vamp-mqc-demo__hint">Double-click to clear!</div>
@@ -971,13 +1141,23 @@ function SnippetBlock({ type, name, fullText, pill, nameClass, label, rootClass 
   const isEditing = editMode.value || creationMode.value;
   const hasSnippet = !isEditing && snippet && snippet !== fullText;
 
+  const toggle = () => { expanded.value = !expanded.value; };
+
   // All rendered content comes from my own verified JSON parsers (trusted)
   return (
     <div
       class={`vamp-perk ${hasSnippet ? 'vamp-perk--expandable' : ''} ${expanded.value ? 'vamp-perk--expanded' : ''} ${rootClass ?? ''}`}
-      onClick={hasSnippet ? () => { expanded.value = !expanded.value; } : undefined}
+      onClick={hasSnippet ? toggle : undefined}
     >
-      <div class="vamp-perk__header">
+      <div
+        class="vamp-perk__header"
+        role={hasSnippet ? 'button' : undefined}
+        tabIndex={hasSnippet ? 0 : undefined}
+        aria-expanded={hasSnippet ? expanded.value : undefined}
+        onKeyDown={hasSnippet ? (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+        } : undefined}
+      >
         {label && <span class={`vamp-perk__label ${label.className ?? ''}`}>{label.text}</span>}
         <span class={`vamp-perk__name ${nameClass ?? ''}`}>{name}</span>
         {pill && <span class="vamp-perk__pill">{pill}</span>}
@@ -994,13 +1174,15 @@ function SnippetBlock({ type, name, fullText, pill, nameClass, label, rootClass 
   );
 }
 
-function MeritFlawEntry({ name, pill, text }: { name?: string; pill?: string; text?: string }) {
-  if (!text) return null;
+/* A name with no game-data match still renders, so the list agrees with the header count. */
+function MeritFlawEntry({ name, pill, selection, text }: { name?: string; pill?: string; selection?: string; text?: string }) {
+  if (!name && !text) return null;
   return (
     <div class="vamp-mf-entry">
       {name && <div class="vamp-mf-entry__name">{name}</div>}
       {pill && <div class="vamp-mf-entry__pill">{pill}</div>}
-      <div dangerouslySetInnerHTML={{ __html: renderGameMarkdown(text) }} />
+      {selection && <div class="vamp-mf-entry__pill vamp-mf-entry__pill--selection">{selection}</div>}
+      {text && <div dangerouslySetInnerHTML={{ __html: renderGameMarkdown(text) }} />}
     </div>
   );
 }
@@ -1121,8 +1303,8 @@ function VitalsTab() {
 
       {(() => {
         const allPerks = [
-          ...playbookPerks.map(p => ({ key: p.name, type: 'perks' as const, name: p.name, pill: playbook?.name ?? '', fullText: p.description })),
-          ...disciplinePerks.map(p => ({ key: p.name, type: 'perks' as const, name: p.name, pill: p.source, fullText: p.body })),
+          ...playbookPerks.map(p => ({ key: `playbook:${p.name}`, type: 'perks' as const, name: p.name, pill: playbook?.name ?? '', fullText: p.description })),
+          ...disciplinePerks.map(p => ({ key: `${p.slug}:${p.name}`, type: 'perks' as const, name: p.name, pill: p.source, fullText: p.body })),
         ];
         const left = allPerks.filter((_, i) => i % 2 === 0);
         const right = allPerks.filter((_, i) => i % 2 === 1);
@@ -1152,13 +1334,14 @@ function VitalsTab() {
             {pt?.merit && (
               <MeritFlawEntry key="pt-merit" name={pt.merit.name} pill="Predator Type" text={pt.merit.description} />
             )}
-            {char.merits.map(m => {
+            {char.merits.map((m, i) => {
               const full = gameData.value?.optionalExtras?.merits.find(x => x.name === m.name);
               return (
                 <MeritFlawEntry
-                  key={m.name}
+                  key={`${m.name}:${i}`}
                   name={m.name}
                   pill={full?.category}
+                  selection={m.selection}
                   text={full?.description}
                 />
               );
@@ -1173,13 +1356,14 @@ function VitalsTab() {
             {pt?.flaw && (
               <MeritFlawEntry key="pt-flaw" name={pt.flaw.name} pill="Predator Type" text={pt.flaw.description} />
             )}
-            {char.flaws.map(f => {
+            {char.flaws.map((f, i) => {
               const full = gameData.value?.optionalExtras?.flaws.find(x => x.name === f.name);
               return (
                 <MeritFlawEntry
-                  key={f.name}
+                  key={`${f.name}:${i}`}
                   name={f.name}
                   pill={full?.category}
+                  selection={f.selection}
                   text={full?.description}
                 />
               );
@@ -1219,9 +1403,11 @@ function ConvictionForm({ index }: { index: number }) {
   const tPron1 = useSignal(storedTouchstone.pronouns[1]);
   const tAge = useSignal(storedTouchstone.ageBracket);
   const tDesc = useSignal(storedTouchstone.description);
+  const dirty = useRef(false);
 
   const debouncedSave = useRef(
-    debounce((conv: string, name: string, p0: string, p1: string, age: string, desc: string) => {
+    charDebounce((conv: string, name: string, p0: string, p1: string, age: string, desc: string) => {
+      dirty.current = false;
       const c = character.value;
       const convictions = [...c.convictions];
       while (convictions.length <= index) convictions.push('');
@@ -1233,9 +1419,28 @@ function ConvictionForm({ index }: { index: number }) {
     }, 3000)
   ).current;
 
-  useEffect(() => () => debouncedSave.flush(), []);
+  useFlushOnLeave(debouncedSave);
+
+  /* Resync from the store when it changes underneath (sync, creation reset), unless a local
+     edit is still pending; a character switch always wins and drops the old pending edit. */
+  const charId = activeCharacterId.value;
+  const storedKey = JSON.stringify([storedConviction, storedTouchstone]);
+  const seen = useRef({ key: storedKey, charId });
+  if (seen.current.key !== storedKey || seen.current.charId !== charId) {
+    if (seen.current.charId !== charId) { debouncedSave.cancel(); dirty.current = false; }
+    seen.current = { key: storedKey, charId };
+    if (!dirty.current) {
+      convDraft.value = storedConviction;
+      tName.value = storedTouchstone.name;
+      tPron0.value = storedTouchstone.pronouns[0];
+      tPron1.value = storedTouchstone.pronouns[1];
+      tAge.value = storedTouchstone.ageBracket;
+      tDesc.value = storedTouchstone.description;
+    }
+  }
 
   function schedSave() {
+    dirty.current = true;
     debouncedSave(convDraft.value, tName.value, tPron0.value, tPron1.value, tAge.value, tDesc.value);
   }
 
@@ -1260,6 +1465,7 @@ function ConvictionForm({ index }: { index: number }) {
         class={`vamp-input vamp-conviction-form__conviction ${showWarning ? 'vamp-conviction-form__conviction--warn' : ''}`}
         type="text"
         placeholder={`Write an "Always" or "Never" statement...`}
+        aria-label={`Conviction ${index + 1}`}
         value={convDraft.value}
         onInput={onConviction}
       />
@@ -1279,6 +1485,7 @@ function ConvictionForm({ index }: { index: number }) {
         class="vamp-input"
         type="text"
         placeholder="NPC name"
+        aria-label={`Touchstone ${index + 1} name`}
         value={tName.value}
         onInput={onName}
       />
@@ -1288,6 +1495,7 @@ function ConvictionForm({ index }: { index: number }) {
           class="vamp-input vamp-conviction-form__pronoun"
           type="text"
           placeholder="they"
+          aria-label={`Touchstone ${index + 1} subject pronoun`}
           value={tPron0.value}
           onInput={onPron0}
         />
@@ -1296,11 +1504,13 @@ function ConvictionForm({ index }: { index: number }) {
           class="vamp-input vamp-conviction-form__pronoun"
           type="text"
           placeholder="them"
+          aria-label={`Touchstone ${index + 1} object pronoun`}
           value={tPron1.value}
           onInput={onPron1}
         />
         <select
           class="creation-dropdown"
+          aria-label={`Touchstone ${index + 1} age`}
           value={tAge.value}
           onChange={onAge}
         >
@@ -1313,6 +1523,7 @@ function ConvictionForm({ index }: { index: number }) {
         class={`vamp-input ${descTooShort ? 'vamp-conviction-form__conviction--warn' : ''}`}
         type="text"
         placeholder="Who are they to you? (at least a few words)"
+        aria-label={`Touchstone ${index + 1} description`}
         value={tDesc.value}
         onInput={onDesc}
       />
@@ -1361,8 +1572,8 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
   active: boolean;
   onActivate: () => void;
   onClose: () => void;
-  onAdvance: () => void;
-  onRetreat: () => void;
+  onAdvance: () => boolean;
+  onRetreat: () => boolean;
 }) {
   const isEdit = editMode.value;
   const isCreatingName = guideActive.value && isCreationPhase.value && creationStep.value === 'name';
@@ -1379,7 +1590,7 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
   const hasFocused = useRef(false);
 
   const debouncedSave = useRef(
-    debounce((d1: string, d2: string) => {
+    charDebounce((d1: string, d2: string) => {
       savedRef.current = { v1: d1, v2: d2 };
       const current = character.value.bio;
       if (isAges) {
@@ -1390,7 +1601,7 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
     }, 3000)
   ).current;
 
-  useEffect(() => () => debouncedSave.cancel(), []);
+  useFlushOnLeave(debouncedSave);
 
   if (!active) {
     draft1.value = v1;
@@ -1408,9 +1619,10 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
   function handleKey(e: KeyboardEvent, isLastInput: boolean, isFirstInput: boolean) {
     if (e.key === 'Enter') { debouncedSave.flush(); onClose(); }
     if (e.key === 'Escape') { restore(); onClose(); }
+    /* No neighbor field: let native Tab move focus on, and blur closes this one. */
     if (e.key === 'Tab') {
-      if (e.shiftKey && isFirstInput) { e.preventDefault(); debouncedSave.flush(); onRetreat(); }
-      else if (!e.shiftKey && isLastInput) { e.preventDefault(); debouncedSave.flush(); onAdvance(); }
+      if (e.shiftKey && isFirstInput) { debouncedSave.flush(); if (onRetreat()) e.preventDefault(); }
+      else if (!e.shiftKey && isLastInput) { debouncedSave.flush(); if (onAdvance()) e.preventDefault(); }
     }
   }
 
@@ -1421,6 +1633,7 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
         <div class="vamp-bio__dual-row">
           <input class="vamp-bio__input vamp-bio__input--half" value={draft1.value}
             placeholder={isAges ? 'actual' : 'any'}
+            aria-label={isAges ? 'Actual age' : 'Subject pronoun'}
             ref={(el) => { if (el && !hasFocused.current) { hasFocused.current = true; el.focus(); el.select(); } }}
             onInput={(e) => {
               draft1.value = (e.target as HTMLInputElement).value;
@@ -1432,6 +1645,7 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
           <span class="vamp-bio__sep">{isAges ? '(' : '/'}</span>
           <input class="vamp-bio__input vamp-bio__input--half" value={draft2.value}
             placeholder={isAges ? 'looks' : 'all'}
+            aria-label={isAges ? 'Apparent age' : 'Object pronoun'}
             onInput={(e) => {
               draft2.value = (e.target as HTMLInputElement).value;
               debouncedSave(draft1.value, draft2.value);
@@ -1445,8 +1659,13 @@ function BioDualField({ label, bio, variant, active, onActivate, onClose, onAdva
     );
   }
 
+  const editable = isEdit || isCreatingName;
   return (
-    <div class="vamp-bio__field" onDblClick={() => { if (isEdit || isCreatingName) onActivate(); }}>
+    <div
+      class="vamp-bio__field"
+      onDblClick={() => { if (editable) onActivate(); }}
+      {...(editable ? buttonProps(onActivate, `Edit ${label.toLowerCase()}: ${display || 'empty'}`) : {})}
+    >
       <span class="vamp-bio__label">{label}</span>
       <span class="vamp-bio__value">{display || '—'}</span>
     </div>
@@ -1460,8 +1679,8 @@ function BioField({ label, field, bio, active, onActivate, onClose, onAdvance, o
   active: boolean;
   onActivate: () => void;
   onClose: () => void;
-  onAdvance: () => void;
-  onRetreat: () => void;
+  onAdvance: () => boolean;
+  onRetreat: () => boolean;
 }) {
   const draft = useSignal(bio[field] as string);
   const savedRef = useRef(bio[field] as string);
@@ -1471,13 +1690,13 @@ function BioField({ label, field, bio, active, onActivate, onClose, onAdvance, o
   const value = bio[field] as string;
 
   const debouncedSave = useRef(
-    debounce((val: string) => {
+    charDebounce((val: string) => {
       savedRef.current = val;
       updateCharacter({ bio: { ...character.value.bio, [field]: val } });
     }, 3000)
   ).current;
 
-  useEffect(() => () => debouncedSave.cancel(), []);
+  useFlushOnLeave(debouncedSave);
 
   if (!active) {
     draft.value = value;
@@ -1490,6 +1709,7 @@ function BioField({ label, field, bio, active, onActivate, onClose, onAdvance, o
       <div class="vamp-bio__field">
         <span class="vamp-bio__label">{label}</span>
         <input class="vamp-bio__input" value={draft.value}
+          aria-label={label}
           ref={(el) => { if (el && !hasFocused.current) { hasFocused.current = true; el.focus(); el.select(); } }}
           onInput={(e) => {
             const val = (e.target as HTMLInputElement).value;
@@ -1506,10 +1726,9 @@ function BioField({ label, field, bio, active, onActivate, onClose, onAdvance, o
               onClose();
             }
             if (key === 'Tab') {
-              e.preventDefault();
               debouncedSave.flush();
-              if ((e as unknown as KeyboardEvent).shiftKey) onRetreat();
-              else onAdvance();
+              const moved = (e as unknown as KeyboardEvent).shiftKey ? onRetreat() : onAdvance();
+              if (moved) e.preventDefault();
             }
           }}
         />
@@ -1517,8 +1736,13 @@ function BioField({ label, field, bio, active, onActivate, onClose, onAdvance, o
     );
   }
 
+  const editable = isEdit || isCreatingName;
   return (
-    <div class="vamp-bio__field" onDblClick={() => { if (isEdit || isCreatingName) onActivate(); }}>
+    <div
+      class="vamp-bio__field"
+      onDblClick={() => { if (editable) onActivate(); }}
+      {...(editable ? buttonProps(onActivate, `Edit ${label.toLowerCase()}: ${value || 'empty'}`) : {})}
+    >
       <span class="vamp-bio__label">{label}</span>
       <span class="vamp-bio__value">{value || '—'}</span>
     </div>
@@ -1542,11 +1766,15 @@ function BioSection({ bio }: { bio: Bio }) {
   function close() { activeIndex.value = null; }
   function advance(current: number) {
     const next = current + 1;
-    activeIndex.value = next < BIO_FIELDS.length ? next : null;
+    if (next >= BIO_FIELDS.length) return false;
+    activeIndex.value = next;
+    return true;
   }
   function retreat(current: number) {
     const prev = current - 1;
-    activeIndex.value = prev >= 0 ? prev : null;
+    if (prev < 0) return false;
+    activeIndex.value = prev;
+    return true;
   }
 
   return (
@@ -1567,17 +1795,18 @@ function BioSection({ bio }: { bio: Bio }) {
 }
 
 function MetaLines({ char }: { char: CharacterState }) {
+  const open = () => switchTab('character');
   return (
     <>
       <div class="vamp-identity__meta">
-        <span class="vamp-identity__link" onClick={() => switchTab('character')}>{char.playbook || 'No Playbook'}</span>
+        <span class="vamp-identity__link" onClick={open} {...buttonProps(open)}>{char.playbook || 'No Playbook'}</span>
       </div>
       <div class="vamp-identity__meta">
-        <span class="vamp-identity__link" onClick={() => switchTab('character')}>{char.ageBracket || '?'}</span>
+        <span class="vamp-identity__link" onClick={open} {...buttonProps(open, `Age: ${char.ageBracket || 'unset'}`)}>{char.ageBracket || '?'}</span>
         {char.predatorType && (
           <>
             <span class="vamp-identity__sep">|</span>
-            <span class="vamp-identity__link" onClick={() => switchTab('character')}>{char.predatorType}</span>
+            <span class="vamp-identity__link" onClick={open} {...buttonProps(open)}>{char.predatorType}</span>
           </>
         )}
       </div>
@@ -1620,13 +1849,13 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
   const displayRef = useRef<HTMLDivElement>(null);
 
   const debouncedSave = useRef(
-    debounce((text: string) => {
+    charDebounce((text: string) => {
       savedRef.current = text;
       updateCharacter({ name: text });
     }, 3000)
   ).current;
 
-  useEffect(() => () => debouncedSave.cancel(), []);
+  useFlushOnLeave(debouncedSave);
 
   /* Full name, always: shrink the font until it fits two lines rather than
      truncating or pushing the sidebar down. */
@@ -1671,6 +1900,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
         class="vamp-identity__name-input"
         type="text"
         placeholder="Inscribe a name..."
+        aria-label="Character name"
         value={draft.value}
         onInput={(e) => {
           const text = (e.target as HTMLInputElement).value;
@@ -1696,6 +1926,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
       ref={displayRef}
       class="vamp-identity__name"
       onDblClick={() => { if (isEdit) editing.value = true; }}
+      {...(isEdit ? buttonProps(() => { editing.value = true; }, `Edit name: ${name || 'Unnamed'}`) : {})}
     >{name || 'Unnamed'}</div>
   );
 }
@@ -1734,6 +1965,12 @@ function MiniIdentityCard() {
   );
 }
 
+/* Preact runs a parent's cleanups before its children's, so the sheet's save waits a
+   microtask for the fields' own unmount flushes to reach the store first. */
+function flushSaveAfterFields() {
+  queueMicrotask(() => { void flushSave(); });
+}
+
 export function CharacterSheet({ slug }: { slug?: string }) {
   const loading = useSignal(false);
   const loadError = useSignal<string | null>(null);
@@ -1747,7 +1984,7 @@ export function CharacterSheet({ slug }: { slug?: string }) {
 
     if (activeCharacterId.value === slug) {
       if (!character.value.creationComplete) startGuide();
-      return;
+      return flushSaveAfterFields;
     }
 
     loading.value = true;
@@ -1762,13 +1999,14 @@ export function CharacterSheet({ slug }: { slug?: string }) {
       })
       .catch(err => { if (!stale) loadError.value = err instanceof Error ? err.message : String(err); })
       .finally(() => { if (!stale) loading.value = false; });
-    return () => { stale = true; flushSave(); };
+    return () => { stale = true; flushSaveAfterFields(); };
   }, [slug, isViewing]);
 
+  /* Keyed on the URLs, not the slug: the slug changes before the async load lands. */
+  const portraitUrls = character.value.portraits.map(p => p.url).join('\n');
   useEffect(() => {
-    const urls = character.value.portraits.map(p => p.url);
-    preloadPortraits(urls);
-  }, [slug]);
+    preloadPortraits(portraitUrls ? portraitUrls.split('\n') : []);
+  }, [portraitUrls]);
 
   /* Canonicalize to /vamp/{code}/{rosterSlug}; replaceState is invisible to preact-router */
   const coterieCode = activeCoterie.value;
@@ -1784,37 +2022,8 @@ export function CharacterSheet({ slug }: { slug?: string }) {
     }
   }, [isViewing, coterieCode, rosterSlug]);
 
-  if (loading.value) {
-    return <div class="vamp-loading">Materializing...</div>;
-  }
-  if (loadError.value) {
-    return <div class="vamp-loading vamp-loading--error">Failed to load character: {loadError.value}</div>;
-  }
-
-  const char = character.value;
-  document.title = char.name ? `Vamp: ${char.name}` : 'Vamp: Coterie Character Sheet';
-  const hp = maxHP.value;
-  const statMap = moveStatMap.value;
-  const others = otherMoves.value;
-
   const guideOn = isViewing ? false : guideActive.value;
-  const isCreating = guideOn && isCreationPhase.value;
-  const isTour = guideOn && isTourPhase.value;
   const guideStep = guideOn ? currentGuideStep.value : null;
-  const step = creationStep.value;
-  const zone = isCreating ? STEP_ZONE[step] : null;
-  const guideZone: TourZone | null = guideStep?.zone as TourZone | null ?? null;
-  const statsDualHighlight = isCreating && step === 'playbook' && stepComplete.value.playbook;
-  const playMode = !editMode.value && !isCreating && !isViewing;
-
-  const hLvl = hungerLevel(char.hunger);
-  const hungerTip = `${hLvl.name}: ${hLvl.text}`;
-  const bpTip = char.bp === 0
-    ? `${hp} HP, no Blood Surges, no Powers, no feeding restrictions`
-    : `${hp} HP, Blood Surge ${char.bp}/night, level ${char.bp} Powers`;
-  const humanityTip = 'Touchscreens, digest food ~1hr. Blush of Life with Advantage.';
-  const harmThreshold = Math.ceil(hp / 2);
-  const harmTip = `${char.harm.superficial} Superficial & ${char.harm.aggravated} Aggravated. | At 0 HP: ≥${harmThreshold} Agg. = Final Death | <${harmThreshold} = Torpor`;
 
   useEffect(() => {
     if (!guideOn || !guideStep) return;
@@ -1843,6 +2052,36 @@ export function CharacterSheet({ slug }: { slug?: string }) {
       if (forcedEditOn) editMode.value = false;
     };
   }, [guideOn, guideStep?.id]);
+
+  if (loading.value) {
+    return <div class="vamp-loading">Materializing...</div>;
+  }
+  if (loadError.value) {
+    return <div class="vamp-loading vamp-loading--error">Failed to load character: {loadError.value}</div>;
+  }
+
+  const char = character.value;
+  document.title = char.name ? `Vamp: ${char.name}` : 'Vamp: Coterie Character Sheet';
+  const hp = maxHP.value;
+  const statMap = moveStatMap.value;
+  const others = otherMoves.value;
+
+  const isCreating = guideOn && isCreationPhase.value;
+  const isTour = guideOn && isTourPhase.value;
+  const step = creationStep.value;
+  const zone = isCreating ? STEP_ZONE[step] : null;
+  const guideZone: TourZone | null = guideStep?.zone as TourZone | null ?? null;
+  const statsDualHighlight = isCreating && step === 'playbook' && stepComplete.value.playbook;
+  const playMode = !editMode.value && !isCreating && !isViewing;
+
+  const hLvl = hungerLevel(char.hunger);
+  const hungerTip = `${hLvl.name}: ${hLvl.text}`;
+  const bpTip = char.bp === 0
+    ? `${hp} HP, no Blood Surges, no Powers, no feeding restrictions`
+    : `${hp} HP, Blood Surge ${char.bp}/night, level ${char.bp} Powers`;
+  const humanityTip = 'Touchscreens, digest food ~1hr. Blush of Life with Advantage.';
+  const harmThreshold = Math.ceil(hp / 2);
+  const harmTip = `${char.harm.superficial} Superficial & ${char.harm.aggravated} Aggravated. | At 0 HP: ≥${harmThreshold} Agg. = Final Death | <${harmThreshold} = Torpor`;
 
   const sidebarGuideSpotlight = isTour && guideStep?.id === 'tour-basic-moves';
   const sidebarSpotlight = zone === 'sidebar' || zone === 'beside-sidebar' || statsDualHighlight || sidebarGuideSpotlight;

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { theme, THEMES, type Theme } from '../state/theme';
-import { customThemeActive, type EyeAnim } from '../themes/customTheme';
+import type { EyeAnim } from '../themes/customTheme';
+import { customThemeActive } from '../themes/customThemeLifecycle';
 import { cycleTheme } from '../state/themeCycle';
 import { character } from '../state/character';
 import { activeCharacterId } from '../state/persistence';
@@ -103,6 +104,10 @@ export function EyeToggle() {
   const current: Position = isCustom ? 'custom' : theme.value;
   const positions: Position[] = hasCustom ? [...THEMES, 'custom'] : [...THEMES];
   const next = positions[(positions.indexOf(current) + 1) % positions.length];
+  /* On /st with a Coterie theme, cycleTheme rotates that theme's base, not the position list */
+  const label = stMode && customTheme
+    ? `Switch to ${POSITION_LABEL[THEMES[(THEMES.indexOf(customTheme.base) + 1) % THEMES.length]]} base`
+    : `Switch to ${POSITION_LABEL[next]}`;
   const src = isCustom ? '/assets/images/eye-inverted.svg' : '/assets/images/eye.svg';
 
   return (
@@ -110,7 +115,7 @@ export function EyeToggle() {
       ref={btnRef}
       class={`eye-toggle ${isCustom ? `eye-toggle--custom eye-anim-${eyeAnim}` : ''}`}
       type="button"
-      aria-label={`Switch to ${POSITION_LABEL[next]}`}
+      aria-label={label}
       onClick={cycleTheme}
     >
       <img src={src} alt="" class="eye-toggle__eye eye-toggle__eye--1" aria-hidden="true" />
