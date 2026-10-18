@@ -62,13 +62,46 @@ effect(() => { writeLS('vamp-split-mode', splitMode.value); });
 effect(() => { writeLS('vamp-split-tab-b', splitRightTab.value); });
 effect(() => { writeLS('vamp-split-ratio', String(splitRatio.value)); });
 
-/* The split button walks off → reflowing → split-button → off. */
+/* The mode a maximize left; the next cycle press returns to it. Session-only, and any
+   path that turns split back on forgets it, so the cycle never surprises later. */
+export const splitRestoreMode = signal<SplitMode | null>(null);
+effect(() => { if (splitMode.value !== 'off') splitRestoreMode.value = null; });
+
+/* The split button walks off → reflowing → split-button → off, except after a maximize,
+   when it returns to the mode that was left. */
 export function cycleSplit() {
-  const next = SPLIT_MODES[(SPLIT_MODES.indexOf(splitMode.value) + 1) % SPLIT_MODES.length];
+  const next = splitRestoreMode.value
+    ?? SPLIT_MODES[(SPLIT_MODES.indexOf(splitMode.value) + 1) % SPLIT_MODES.length];
   if (next === 'reflowing' && splitRightTab.value === activeContentTab.value) {
     splitRightTab.value = activeContentTab.value === 'disciplines' ? 'vitals' : 'disciplines';
   }
   splitMode.value = next;
+}
+
+/* Both panes as a click sequence found them. A double-click's first click has already
+   moved a pane by the time it maximizes, so maximize restores pane B from here. */
+let panesBeforeClick: { a: ContentTab; b: ContentTab } | null = null;
+
+export function clickPaneTab(pane: 'a' | 'b', tab: ContentTab, clickCount: number) {
+  if (clickCount <= 1) panesBeforeClick = { a: activeContentTab.value, b: splitRightTab.value };
+  setPaneTab(pane, tab);
+}
+
+/* Pane B keeps its tab so splitting again brings it back; maximizing pane B's own tab hands it pane A's old one */
+export function maximizeTab(tab: ContentTab) {
+  const mode = splitMode.value;
+  if (mode === 'off') return;
+  const before = panesBeforeClick ?? { a: activeContentTab.value, b: splitRightTab.value };
+  panesBeforeClick = null;
+  splitRightTab.value = before.b !== tab ? before.b : before.a;
+  activeContentTab.value = tab;
+  splitMode.value = 'off';
+  splitRestoreMode.value = mode;
+}
+
+export function exitSplit() {
+  splitMode.value = 'off';
+  splitRestoreMode.value = null;
 }
 
 /* Reflowing panes never show the same tab: picking the other pane's tab swaps them.

@@ -5,7 +5,7 @@ import { currentPlaybook, gameData, statCap, parseXPValue, xpRange, grantedBaneX
 import { character, updateCharacter, removePendingUpgrade, type CharacterState } from '../../state/character';
 import {
   buyStat, buyBP, BP_LOCKED_PLAYBOOKS, refundPurchase, refundBlocker, purchaseLabel,
-  buyMerit, takeFlaw, takeBane,
+  buyMerit, takeFlaw, takeBane, takeBothBanes,
 } from '../../state/purchases';
 import { confirmSpend, confirmRefund, confirmGain } from '../confirmSpend';
 import { editMode, enterDisciplineBuyMode, viewingOtherSheet } from '../../state/ui';
@@ -311,6 +311,27 @@ export function AdvancementPanel() {
     });
   }
 
+  /* In play, Both grants 5 XP through the ledger like a Flaw; leaving it undoes tonight's grant */
+  async function chooseBane(choice: CharacterState['baneChoice']) {
+    if (!xpButtons) return setLocalBaneChoice(choice);
+    if (choice === 'both') {
+      if (await confirmGain(5)) takeBothBanes();
+      return;
+    }
+    const p = character.value.purchases.find(x => x.type === 'clan-bane');
+    if (p) {
+      await refund(p.xpCost, () => refundPurchase(p.id));
+      if (character.value.baneChoice === 'both') return;
+    }
+    setLocalBaneChoice(choice);
+  }
+
+  /* A cancelled or refused switch leaves the browser's radio on the new pick; put it back */
+  function syncBaneRadios(group: Element | null) {
+    group?.querySelectorAll<HTMLInputElement>('input[type="radio"]')
+      .forEach(r => { r.checked = r.value === character.value.baneChoice; });
+  }
+
   async function buyMeritWithXP(name: string, xpCost: string) {
     if (await confirmSpend(parseXPValue(xpCost), <>take the Merit <strong>{name}</strong></>)) buyMerit(name, xpCost);
   }
@@ -422,8 +443,12 @@ export function AdvancementPanel() {
                   <input
                     type="radio"
                     name="bane-variant"
+                    value={opt}
                     checked={char.baneChoice === opt}
-                    onChange={() => setLocalBaneChoice(opt)}
+                    onChange={e => {
+                      const group = e.currentTarget.closest('.vamp-adv-bane-variant');
+                      void chooseBane(opt).then(() => syncBaneRadios(group));
+                    }}
                   />
                   {label}
                 </label>

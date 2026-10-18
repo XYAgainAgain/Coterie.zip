@@ -7,7 +7,7 @@ import {
   currentStepWarning, stepIrrelevant, goToStep,
 } from './creation';
 import { TOUR_STEPS } from './tour';
-import { splitMode, type RPanelTab, type ContentTab } from './panel';
+import { exitSplit, type RPanelTab, type ContentTab } from './panel';
 import { activeCharacterId } from './persistence';
 
 export type GuidePhase = 'creation' | 'tour';
@@ -88,7 +88,7 @@ export function startGuide() {
   guideActive.value = true;
   /* The guide drives pane A only and the spotlight unions every .guide-spotlight rect,
      so a second mounted pane would double-match targets. Split view sits out the tour. */
-  splitMode.value = 'off';
+  exitSplit();
   creationMode.value = true;
   namePromptAnswered.value = false;
   let saved = character.value.creationStep as CreationStep;
@@ -105,7 +105,7 @@ export function startGuide() {
 export function resumeGuideForTour() {
   guideOwner = activeCharacterId.value;
   guideActive.value = true;
-  splitMode.value = 'off';
+  exitSplit();
   const tourStart = ALL_GUIDE_STEPS.findIndex(s => s.phase === 'tour');
   guideStepIndex.value = tourStart >= 0 ? tourStart : 0;
 }

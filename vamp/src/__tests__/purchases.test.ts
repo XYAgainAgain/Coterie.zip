@@ -4,7 +4,7 @@ import { gameData } from '../state/derived';
 import {
   buyAdvancedMove, buyStat, buyBP, buyDisciplineAccess, buyPower,
   refundPurchase, refundBlocker, refundOverflow, refundWiped, wipedByPlaybookChange,
-  undoAllPurchases, ageChangeBlocker, buyMerit, takeFlaw, takeBane,
+  undoAllPurchases, fitToBracket, buyMerit, takeFlaw, takeBane, takeBothBanes,
 } from '../state/purchases';
 import { creationMode } from '../state/creation';
 import type { GameData } from '../data/loader';
@@ -330,11 +330,75 @@ describe('Age Bracket re-base', () => {
     expect(undone.purchases).toEqual([]);
   });
 
-  it('names free picks a lower BP cannot hold instead of dropping them', () => {
-    setChar({ bp: 1, unlockedDisciplines: ['dominate'], knownPowers: ['Mesmerize'] });
-    expect(ageChangeBlocker(character.value, data)).toMatch(/Mesmerize/);
-    setChar({ bp: 2, unlockedDisciplines: ['dominate'], knownPowers: ['Mesmerize'] });
-    expect(ageChangeBlocker(character.value, data)).toBeNull();
+  it('drops free Powers the lower BP cannot hold and names them', () => {
+    setChar({ bp: 1, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Mesmerize'] });
+    const { patch, notice } = fitToBracket(character.value, data);
+    expect(patch.knownPowers).toEqual(['Compel']);
+    expect(notice).toMatch(/BP 1 can't hold Mesmerize, so it was dropped/);
+  });
+
+  it('keeps one free Power per level, earliest first, and drops what required the rest', () => {
+    const dupData = structuredClone(data);
+    dupData.disciplines[0].powers.push(power('Entrancement', 2));
+    setChar({ bp: 3, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Entrancement', 'Mesmerize', 'Forgetful Mind'] });
+    const { patch, notice } = fitToBracket(character.value, dupData);
+    expect(patch.knownPowers).toEqual(['Compel', 'Entrancement']);
+    expect(notice).toMatch(/Mesmerize and Forgetful Mind/);
+  });
+
+  it('drops Rituals above the lower BP', () => {
+    setChar({ bp: 0, unlockedDisciplines: ['blood-sorcery'], knownProjectPowers: ["Wake with Evening's Freshness"] });
+    expect(fitToBracket(character.value, data).patch.knownProjectPowers).toEqual([]);
+  });
+
+  it('drops Merits before Flaws past the cap, and charges kept Merits to the fresh pool', () => {
+    setChar({
+      bp: 1,
+      merits: [{ name: 'Iron Gullet', xpCost: '3' }, { name: 'Haven', xpCost: '2' }],
+      flaws: [{ name: 'Prey Exclusion', xpGain: '2' }, { name: 'Dark Secret', xpGain: '1' }],
+    });
+    const { patch, notice } = fitToBracket(character.value, data);
+    expect(patch.merits).toEqual([{ name: 'Iron Gullet', xpCost: '3' }]);
+    expect(patch.flaws).toHaveLength(2);
+    expect(patch.xp).toBe(2);
+    expect(notice).toMatch(/Haven/);
+  });
+
+  it('drops Merits the fresh pool cannot pay for', () => {
+    setChar({ bp: 1, merits: [{ name: 'Iron Gullet', xpCost: '3' }] });
+    const { patch } = fitToBracket(character.value, data);
+    expect(patch.merits).toEqual([]);
+    expect(patch.xp).toBe(2);
+  });
+
+  it('leaves a sheet that already fits alone', () => {
+    setChar({ bp: 2, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Mesmerize'] });
+    expect(fitToBracket(character.value, data).notice).toBeNull();
+  });
+});
+
+describe('Both Clan Banes in play', () => {
+  it('grants 5 XP and undoes back to the earlier Bane', () => {
+    setChar({ xp: 3, baneChoice: 'variant' });
+    takeBothBanes();
+    expect(character.value.baneChoice).toBe('both');
+    expect(character.value.xp).toBe(8);
+    expect(refundPurchase(character.value.purchases[0].id)).toBeNull();
+    expect(character.value.baneChoice).toBe('variant');
+    expect(character.value.xp).toBe(3);
+  });
+
+  it("won't undo once the XP is spent", () => {
+    setChar({ xp: 0 });
+    takeBothBanes();
+    updateXP(2);
+    expect(refundBlocker(character.value, character.value.purchases[0], data)).toMatch(/takes back 5 XP/);
+  });
+
+  it('is undone by an Age Bracket re-base', () => {
+    setChar({ xp: 0 });
+    takeBothBanes();
+    expect(undoAllPurchases(character.value).baneChoice).toBe('standard');
   });
 });
 

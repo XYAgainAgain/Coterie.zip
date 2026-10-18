@@ -89,6 +89,8 @@ export type Purchase = { id: string; xpCost: number } & (
   | { type: 'discipline-power'; powerName: string }
   /* Flaws and Banes grant XP, so their cost is negative: what actually landed under the cap */
   | { type: 'merit' | 'flaw' | 'bane'; name: string }
+  /* Grants XP like a Flaw; from is the Bane choice an undo restores */
+  | { type: 'clan-bane'; from: 'standard' | 'variant' }
 );
 
 /* TODO: drag-to-reposition + scroll-to-zoom crop UI for portraits.

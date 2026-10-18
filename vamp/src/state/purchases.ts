@@ -1,7 +1,7 @@
 import { character, updateCharacter, type CharacterState, type PendingUpgrade, type Purchase } from './character';
 import {
   gameData, statCapFor, isExclusiveDiscipline, isHumanityGated, disciplineAccessCost, powerXPCost, startingXPPool,
-  overBudgetProjectPowers, parseXPValue,
+  overBudgetProjectPowers, parseXPValue, projectPowerBudget,
 } from './derived';
 import { creationMode } from './creation';
 import { parsePrerequisites, prereqKey, prereqMet } from '../data/transforms';
@@ -100,6 +100,13 @@ export function takeBane(baneName: string, xpGain: string) {
     { folkloricBanes: [...cur.folkloricBanes, { baneName, xpGain, fromPlaybookBane: false }] });
 }
 
+export function takeBothBanes() {
+  const cur = character.value;
+  if (cur.baneChoice === 'both') return;
+  const gained = Math.max(0, Math.min(5, XP_CAP - cur.xp));
+  commit(cur, { id: crypto.randomUUID(), type: 'clan-bane', from: cur.baneChoice, xpCost: -gained }, { baneChoice: 'both' });
+}
+
 export function purchaseLabel(p: Purchase | PendingUpgrade, data: GameData | null): string {
   switch (p.type) {
     case 'move': return `Advanced ${p.move}`;
@@ -110,6 +117,7 @@ export function purchaseLabel(p: Purchase | PendingUpgrade, data: GameData | nul
     case 'merit': return `Merit: ${p.name}`;
     case 'flaw': return `Flaw: ${p.name}`;
     case 'bane': return `Bane: ${p.name}`;
+    case 'clan-bane': return 'Both Clan Banes';
   }
 }
 
@@ -223,6 +231,10 @@ export function refundBlocker(char: CharacterState, p: Purchase, data: GameData 
       /* Undoing a Flaw or Bane takes its XP back, which may already be spent */
       return char.xp + p.xpCost < 0 ? `Dropping ${p.name} takes back ${-p.xpCost} XP, and you have ${char.xp}.` : null;
     }
+
+    case 'clan-bane':
+      if (char.baneChoice !== 'both') return 'Both Clan Banes are no longer taken.';
+      return char.xp + p.xpCost < 0 ? `Dropping a Clan Bane takes back ${-p.xpCost} XP, and you have ${char.xp}.` : null;
   }
 }
 
@@ -257,6 +269,7 @@ function undoPatch(char: CharacterState, p: Purchase): Partial<CharacterState> {
     case 'merit': return { merits: char.merits.filter(m => m.name !== p.name) };
     case 'flaw': return { flaws: char.flaws.filter(f => f.name !== p.name) };
     case 'bane': return { folkloricBanes: char.folkloricBanes.filter(b => b.baneName !== p.name) };
+    case 'clan-bane': return { baneChoice: p.from };
   }
 }
 
@@ -274,23 +287,79 @@ export function undoAllPurchases(char: CharacterState): Partial<CharacterState> 
   return {
     stats: cur.stats, bp: cur.bp, advancedMoves: cur.advancedMoves,
     unlockedDisciplines: cur.unlockedDisciplines, knownPowers: cur.knownPowers,
-    merits: cur.merits, flaws: cur.flaws, folkloricBanes: cur.folkloricBanes,
+    merits: cur.merits, flaws: cur.flaws, folkloricBanes: cur.folkloricBanes, baneChoice: cur.baneChoice,
     purchases: [], pendingUpgrades: [],
   };
 }
 
-/* Free creation picks a lower Age Bracket BP can't hold. They're the player's own choices,
-   so they get named rather than dropped. */
-export function ageChangeBlocker(char: CharacterState, data: GameData | null): string | null {
-  if (!data) return null;
-  const discBP = char.playbook === 'Ghoul' && char.bp === 0 ? 1 : char.bp;
-  const tooHigh = data.disciplines
-    .filter(d => !isHumanityGated(d.slug))
-    .flatMap(d => d.powers)
-    .filter(pw => pw.level > discBP && char.knownPowers.includes(pw.name))
-    .map(pw => pw.name);
-  if (tooHigh.length) return `BP ${char.bp} can't hold ${list(tooHigh)}. Unselect ${tooHigh.length > 1 ? 'them' : 'it'} first.`;
-  return creationAllowanceBlocker(char, char.bp, data);
+/* A re-based creation pool, less what held Merits cost, since they're bought from it */
+export function rebasedXP(char: CharacterState): number {
+  return startingXPPool(char) - char.merits.reduce((sum, m) => sum + parseXPValue(m.xpCost), 0);
+}
+
+/* After an Age Bracket re-base, drops the free picks its BP can't hold, latest first, and
+   names them so the change always lands. Merits go before Flaws since dropping one frees XP. */
+export function fitToBracket(char: CharacterState, data: GameData | null): { patch: Partial<CharacterState>; notice: string | null } {
+  const dropped: string[] = [];
+  let knownPowers = char.knownPowers;
+  let knownProjectPowers = char.knownProjectPowers;
+  if (data) {
+    const discBP = char.playbook === 'Ghoul' && char.bp === 0 ? 1 : char.bp;
+    const lost = new Set<string>();
+    for (const disc of data.disciplines) {
+      const gated = isHumanityGated(disc.slug);
+      const levels = new Set<number>();
+      for (const name of char.knownPowers) {
+        const pw = disc.powers.find(x => x.name === name);
+        if (!pw) continue;
+        /* One free Power per reachable level, as creation picks them */
+        if ((!gated && pw.level > discBP) || levels.has(pw.level) || levels.size >= discBP) lost.add(name);
+        else levels.add(pw.level);
+      }
+    }
+    const held = new Set(char.knownPowers.filter(n => !lost.has(n)));
+    const discs = availableSlugs(char, data);
+    for (const queue = [...lost]; queue.length;) {
+      const gone = queue.pop()!;
+      for (const name of stranded(data, held, new Set([...held].map(prereqKey)), discs, { type: 'power', name: gone })) {
+        held.delete(name);
+        lost.add(name);
+        queue.push(name);
+      }
+    }
+    knownPowers = char.knownPowers.filter(n => held.has(n));
+    dropped.push(...char.knownPowers.filter(n => lost.has(n)));
+
+    const lostPP = new Set<string>();
+    for (const disc of data.disciplines) {
+      const gated = isHumanityGated(disc.slug);
+      const budget = projectPowerBudget(disc, knownPowers, discBP);
+      let kept = 0;
+      for (const name of char.knownProjectPowers) {
+        const pp = (disc.projectPowers ?? []).find(x => x.name === name);
+        if (!pp) continue;
+        if ((!gated && pp.level > discBP) || kept >= budget) lostPP.add(name);
+        else kept++;
+      }
+    }
+    knownProjectPowers = char.knownProjectPowers.filter(n => !lostPP.has(n));
+    dropped.push(...char.knownProjectPowers.filter(n => lostPP.has(n)));
+  }
+
+  const merits = [...char.merits];
+  const flaws = [...char.flaws];
+  const mfCap = 2 + Math.max(1, char.bp);
+  while (merits.length + flaws.length > mfCap) dropped.push((merits.length ? merits.pop()! : flaws.pop()!).name);
+  let xp = rebasedXP({ ...char, merits, flaws });
+  while (xp < 0 && merits.length) {
+    dropped.push(merits.pop()!.name);
+    xp = rebasedXP({ ...char, merits, flaws });
+  }
+
+  return {
+    patch: { knownPowers, knownProjectPowers, merits, flaws, xp },
+    notice: dropped.length ? `BP ${char.bp} can't hold ${list(dropped)}, so ${dropped.length > 1 ? 'they were' : 'it was'} dropped.` : null,
+  };
 }
 
 /* Edit-mode Remove needs the Discipline emptied first, queued Powers included, so nothing strands. */
@@ -334,8 +403,8 @@ export function refundPurchase(id: string): string | null {
   if (blocker) return blocker;
   const undo = undoPatch(cur, p);
   /* Creation XP is pool minus spent, and a BP refund can shrink the pool, so keep spent honest.
-     Merits, Flaws, and Banes only enter the ledger in play, so they skip the pool. */
-  const xp = creating && p.type !== 'merit' && p.type !== 'flaw' && p.type !== 'bane'
+     Merits, Flaws, Banes, and Both Clan Banes only enter the ledger in play, so they skip the pool. */
+  const xp = creating && p.type !== 'merit' && p.type !== 'flaw' && p.type !== 'bane' && p.type !== 'clan-bane'
     ? startingXPPool({ ...cur, ...undo }) - (startingXPPool(cur) - cur.xp - p.xpCost)
     : cur.xp + p.xpCost;
   updateCharacter({

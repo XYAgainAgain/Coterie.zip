@@ -22,6 +22,7 @@ import type { RollLogEntry } from '../dice/types';
 import { idbGet, idbPut, idbDelete, idbGetAll } from './idb';
 import { showToast } from './toasts';
 import { firestoreSafe } from './firestoreSafe';
+import { smartQuotes } from '../utils/smartQuotes';
 
 const MAX_CHARACTERS_ANON = 2;
 const MAX_CHARACTERS_LINKED = 12;
@@ -108,6 +109,7 @@ export function stripMetadata(data: Record<string, unknown>): CharacterState {
   if (clean.bio && typeof clean.bio === 'object') {
     clean.bio = { ...BLANK_CHARACTER.bio, ...(clean.bio as Record<string, unknown>) };
   }
+  if (typeof clean.name === 'string') clean.name = smartQuotes(clean.name);
   /* Migrate old portraitUrl (string) or portraitUrls (string[]) to portraits (Portrait[]).
      Only when portraits is absent: an empty array means every portrait was deleted. */
   if (!Array.isArray(data.portraits)) {
@@ -160,7 +162,7 @@ export { BLANK_CHARACTER };
 function toSummary(id: string, data: Record<string, unknown>): CharacterSummary {
   return {
     id,
-    name: (data.name as string) || 'Unnamed',
+    name: smartQuotes((data.name as string) || 'Unnamed'),
     playbook: (data.playbook as string) || (data.clan as string) || '',
     ageBracket: (data.ageBracket as string) || '',
     bp: (data.bp as number) ?? 0,
@@ -945,8 +947,12 @@ let coterieListenerRetry: ReturnType<typeof setTimeout> | null = null;
 
 const NO_DIRTY_FIELDS: ReadonlySet<CoterieOwnedField> = new Set();
 
+/* Entries published before names were curled on save still carry straight quotes */
+const curlNames = <T extends { name: string }>(members: T[]): T[] =>
+  members.map(m => (m.name ? { ...m, name: smartQuotes(m.name) } : m));
+
 function applyCoterie(data: Record<string, unknown>, dirty: ReadonlySet<CoterieOwnedField> = NO_DIRTY_FIELDS) {
-  const members = (data.members as CoterieState['members']) ?? [];
+  const members = curlNames((data.members as CoterieState['members']) ?? []);
   /* Shared inventory + gift queue are externally owned, so they always apply (like
      members), regardless of our local dirty state. */
   const havenItems = (data.havenItems as Item[]) ?? [];
@@ -1700,7 +1706,7 @@ export async function readStorytellerGate(rawCode: string): Promise<{
     exists: true,
     storytellerUid: (data.storytellerUid as string | null) ?? null,
     typeName: (data.typeName as string) ?? '',
-    members: (data.members as CoterieMember[]) ?? [],
+    members: curlNames((data.members as CoterieMember[]) ?? []),
   };
 }
 

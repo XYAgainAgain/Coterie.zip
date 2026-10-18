@@ -3,10 +3,10 @@
 import { useRef, useEffect } from 'preact/hooks';
 import {
   currentPlaybook, currentPredatorType, currentAgeBracket, gameData, baaliGrantedBaneEntries,
-  predatorTypeChangePatch, startingXPPool,
+  predatorTypeChangePatch,
 } from '../../state/derived';
 import { character, updateCharacter, type CharacterState, type GhoulPatron } from '../../state/character';
-import { refundWiped, wipedByPlaybookChange, isStatBuy, undoAllPurchases, ageChangeBlocker } from '../../state/purchases';
+import { refundWiped, wipedByPlaybookChange, isStatBuy, undoAllPurchases, rebasedXP, fitToBracket } from '../../state/purchases';
 import { showToast } from '../../state/toasts';
 import { editMode, viewingOtherSheet } from '../../state/ui';
 import { creationMode, creationStep } from '../../state/creation';
@@ -77,8 +77,8 @@ function CustomStatAllocator() {
   );
 }
 
-/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool, which
-   undoes every buy since its XP goes back in */
+/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool (less held
+   Merit costs), which undoes every buy since its XP goes back in */
 function ageBracketPatch(
   char: CharacterState,
   bracket: { name: string; startingBloodPotency: number; startingHumanity: string },
@@ -90,7 +90,7 @@ function ageBracketPatch(
     ...undoAllPurchases(char),
     ageBracket: bracket.name,
     bp,
-    xp: startingXPPool(undone),
+    xp: rebasedXP(undone),
     humanity: h.length > 0 ? Math.max(...h) : 7,
   };
 }
@@ -389,13 +389,9 @@ function AgeBracketSection({ creating, focused }: { creating: boolean; focused: 
         /* Age last: its fresh XP pool and cleared ledgers must override the Predator Type refund */
         const ptPatch = predatorTypeChangePatch('');
         const patch = { ...ptPatch, ...ageBracketPatch({ ...cur, ...ptPatch }, bracket) };
-        const blocker = ageChangeBlocker({ ...cur, ...patch }, data);
-        if (blocker) {
-          showToast(blocker, 'warning');
-          (e.target as HTMLSelectElement).value = cur.ageBracket;
-          return;
-        }
-        updateCharacter(patch);
+        const fit = fitToBracket({ ...cur, ...patch }, data);
+        updateCharacter({ ...patch, ...fit.patch });
+        if (fit.notice) showToast(fit.notice, 'warning');
       }}
     >
       <option value="">Choose Age</option>

@@ -149,6 +149,10 @@ permalink = true
 toc_depth = 4
 [project.markdown_extensions.def_list]
 [project.markdown_extensions.pymdownx.smartsymbols]
+[project.markdown_extensions.smarty]
+smart_dashes = false
+smart_ellipses = false
+smart_angled_quotes = false
 [project.markdown_extensions.pymdownx.mark]
 [project.markdown_extensions.pymdownx.caret]
 [project.markdown_extensions.pymdownx.tilde]

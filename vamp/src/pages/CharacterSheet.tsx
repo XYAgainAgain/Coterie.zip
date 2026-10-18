@@ -3,6 +3,7 @@ import { useSignal } from '@preact/signals';
 import { debounce } from '../utils/debounce';
 import { useDisarm } from '../utils/useDisarm';
 import { preloadPortraits } from '../utils/preloadPortraits';
+import { smartQuotes } from '../utils/smartQuotes';
 import { SectionBox } from '../components/SectionBox';
 import { RightColumn } from '../components/RightColumn';
 import { RightPanelContent } from '../components/right-panel/RightPanelContent';
@@ -39,7 +40,7 @@ import {
 } from '../state/derived';
 import {
   switchTab, openMove, activeContentTab, splitMode, splitRightTab, splitRatio,
-  cycleSplit, setPaneTab, type ContentTab,
+  cycleSplit, setPaneTab, clickPaneTab, maximizeTab, splitRestoreMode, type ContentTab,
 } from '../state/panel';
 import { showToast } from '../state/toasts';
 import { renderGameMarkdown, resolveSnippetTokens, type SnippetContext } from '../data/transforms';
@@ -764,10 +765,11 @@ const CONTENT_TAB_DEFS: { id: ContentTab; label: string; short: string }[] = [
   { id: 'notebook', label: 'Notebook', short: 'Notes' },
 ];
 
-/* The icon previews the NEXT mode in the cycle, not the current one */
+/* The icon previews the NEXT mode in the normal cycle, not the current one; after a
+   maximize the 'off' title says Restore, since the press returns to the mode left. */
 function SplitCycleButton({ state }: { state: 'off' | 'reflowing' | 'split-button' | 'merged' }) {
   const titles = {
-    'off': 'Split view (two tab bars)',
+    'off': splitRestoreMode.value ? 'Restore split view' : 'Split view (two tab bars)',
     'reflowing': 'Switch to split-button bar',
     'split-button': 'Exit split view',
     'merged': 'Exit split view (panes merged)',
@@ -788,11 +790,13 @@ type Pane = 'a' | 'b';
 const tabId = (pane: Pane, tab: ContentTab) => `vamp-tab-${pane}-${tab}`;
 const panelId = (pane: Pane) => `vamp-tabpanel-${pane}`;
 
-function TabBar({ pane, tabs, selected, onSelect, showSplitButton, rowClass }: {
+/* onMaximize is passed only while split, so the double-click hint shows only then */
+function TabBar({ pane, tabs, selected, onSelect, onMaximize, showSplitButton, rowClass }: {
   pane: Pane;
   tabs: typeof CONTENT_TAB_DEFS;
   selected: ContentTab;
-  onSelect: (tab: ContentTab) => void;
+  onSelect: (tab: ContentTab, clickCount: number) => void;
+  onMaximize?: (tab: ContentTab) => void;
   showSplitButton?: boolean;
   rowClass?: string;
 }) {
@@ -813,7 +817,9 @@ function TabBar({ pane, tabs, selected, onSelect, showSplitButton, rowClass }: {
             aria-controls={panelId(pane)}
             aria-label={tab.label}
             class={`vamp-tabs__tab ${selected === tab.id ? 'vamp-tabs__tab--active' : ''}`}
-            onClick={() => onSelect(tab.id)}
+            title={onMaximize ? `${tab.label} (double-click to maximize)` : undefined}
+            onClick={e => onSelect(tab.id, e.detail)}
+            onDblClick={onMaximize && (() => onMaximize(tab.id))}
           >
             <span class="vamp-tabs__label--full">{tab.label}</span>
             <span class="vamp-tabs__label--short" aria-hidden="true">{tab.short}</span>
@@ -850,15 +856,17 @@ function SplitTabBar({ tabs, paneA, paneB, merged }: {
                 class="vamp-split-tab__half vamp-split-tab__half--a"
                 aria-pressed={isA}
                 aria-label={`${tab.label} in left pane`}
-                title={`${tab.label} → left pane`}
-                onClick={() => setPaneTab('a', tab.id)}
+                title={`${tab.label} → left pane (double-click to maximize)`}
+                onClick={e => clickPaneTab('a', tab.id, e.detail)}
+                onDblClick={() => maximizeTab(tab.id)}
               />
               <button
                 class="vamp-split-tab__half vamp-split-tab__half--b"
                 aria-pressed={isB}
                 aria-label={`${tab.label} in right pane`}
-                title={`${tab.label} → right pane`}
-                onClick={() => setPaneTab('b', tab.id)}
+                title={`${tab.label} → right pane (double-click to maximize)`}
+                onClick={e => clickPaneTab('b', tab.id, e.detail)}
+                onDblClick={() => maximizeTab(tab.id)}
               />
             </div>
           );
@@ -1008,8 +1016,8 @@ function ContentTabs() {
 
   return (
     <div class="vamp-tabs vamp-tabs--split" ref={splitContainerRef} style={splitVars}>
-      <TabBar pane="a" tabs={tabs} selected={paneA} onSelect={tab => setPaneTab('a', tab)} rowClass="vamp-tabs__bar-row--a" />
-      <TabBar pane="b" tabs={tabs} selected={paneB} onSelect={tab => setPaneTab('b', tab)} showSplitButton rowClass="vamp-tabs__bar-row--b" />
+      <TabBar pane="a" tabs={tabs} selected={paneA} onSelect={(tab, clicks) => clickPaneTab('a', tab, clicks)} onMaximize={maximizeTab} rowClass="vamp-tabs__bar-row--a" />
+      <TabBar pane="b" tabs={tabs} selected={paneB} onSelect={(tab, clicks) => clickPaneTab('b', tab, clicks)} onMaximize={maximizeTab} showSplitButton rowClass="vamp-tabs__bar-row--b" />
       {divider}
       <TabPanels pane="a" withTabs selected={paneA} isViewing={isViewing} paneClass="vamp-tabs__panel--a" hosts={hostsA} />
       <TabPanels pane="b" withTabs selected={paneB} isViewing={isViewing} paneClass="vamp-tabs__panel--b" hosts={hostsB} />
@@ -1851,7 +1859,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
   const debouncedSave = useRef(
     charDebounce((text: string) => {
       savedRef.current = text;
-      updateCharacter({ name: text });
+      updateCharacter({ name: smartQuotes(text) });
     }, 3000)
   ).current;
 
