@@ -49,6 +49,15 @@ describe('getPowerStatus', () => {
     setChar({ bp: 2, humanity: 8, knownPowers: ['Exuberance'] });
     expect(getPowerStatus(power('Exuberance', 3), 'bardo').lockReason).toBeNull();
   });
+
+  it('keeps a known Power learned but out of reach once BP drops below it', () => {
+    setChar({ bp: 1, knownPowers: ['Mesmerize'] });
+    const entry = getPowerStatus(power('Mesmerize', 2), 'dominate');
+    expect(entry.status).toBe('known');
+    expect(entry.lockReason).toMatch(/Requires BP 2/);
+    setChar({ bp: 2, knownPowers: ['Mesmerize'] });
+    expect(getPowerStatus(power('Mesmerize', 2), 'dominate').lockReason).toBeNull();
+  });
 });
 
 describe('BP refunds', () => {

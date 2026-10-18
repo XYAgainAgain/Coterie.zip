@@ -3121,12 +3121,33 @@ a:hover {
   border-color: var(--v-accent);
 }
 
+.vamp-scene-btn--flash {
+  animation: vamp-scene-flash 0.6s ease-out;
+}
+
+@keyframes vamp-scene-flash {
+  from {
+    background: var(--v-accent-subtle);
+    border-color: var(--v-accent);
+    color: var(--v-text-primary);
+  }
+}
+
 .vamp-scene-btn--confirm,
 .vamp-scene-btn--confirm:hover {
   background: var(--v-danger);
   border-color: var(--v-danger);
   color: #fff;
 }
+
+/* Both labels share one cell, so arming a two-stage button never changes its size */
+.vamp-twostage {
+  display: inline-grid;
+  place-items: center;
+}
+
+.vamp-twostage > * { grid-area: 1 / 1; }
+.vamp-twostage__off { visibility: hidden; }
 
 /* Vertical stake toggle */
 
@@ -4455,9 +4476,11 @@ textarea.vamp-editable__input {
   text-align: center;
 }
 
+/* Firefox won't stretch an absolutely positioned button between insets, so size it outright */
 .vamp-split-tab__half {
   position: absolute;
-  inset-block: 0;
+  inset-block-start: 0;
+  block-size: 100%;
   inline-size: 50%;
   padding: 0;
   background: none;
@@ -5770,6 +5793,10 @@ details[open] > .vamp-detail__summary::before {
 
 .creation-progress__step--complete .creation-progress__dot {
   background: var(--v-accent);
+}
+
+.creation-progress__step--incomplete .creation-progress__dot {
+  background: var(--v-warning);
 }
 
 .creation-progress__step--active .creation-progress__dot {
@@ -9954,6 +9981,11 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 .vamp-toasts__item--info {
   background: color-mix(in srgb, var(--v-accent) 15%, var(--v-bg-primary));
   border: 1px solid var(--v-accent);
+}
+
+.vamp-toasts__item--neutral {
+  background: color-mix(in srgb, var(--v-text-muted) 15%, var(--v-bg-primary));
+  border: 1px solid var(--v-border);
 }
 
 .vamp-toasts__item--titled {

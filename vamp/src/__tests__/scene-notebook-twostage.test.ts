@@ -59,25 +59,32 @@ describe('NotebookTab drag highlight', () => {
 
 describe('SceneTools New Session', () => {
   it('arms on the first click and runs on the second', async () => {
-    const { getByText } = render(h(SceneTools, null));
-    await act(() => { fireEvent.click(getByText('New Session')); });
+    const { getByRole } = render(h(SceneTools, null));
+    await act(() => { fireEvent.click(getByRole('button', { name: 'New Session' })); });
     expect(character.value.xpTriggers).toEqual([true, true, false]);
-    const armed = getByText('Sure?');
-    expect(armed.getAttribute('aria-label')).toMatch(/^Confirm/);
+    const armed = getByRole('button', { name: /^Confirm new session/ });
     await act(() => { fireEvent.click(armed); });
     expect(character.value.xpTriggers).toEqual([false, false, false]);
-    expect(getByText('New Session')).toBeTruthy();
+    expect(getByRole('button', { name: 'New Session' })).toBeTruthy();
+  });
+
+  it('keeps both labels in place so arming never resizes the button', async () => {
+    const { getByRole, getByText } = render(h(SceneTools, null));
+    expect(getByText('Sure?').classList.contains('vamp-twostage__off')).toBe(true);
+    await act(() => { fireEvent.click(getByRole('button', { name: 'New Session' })); });
+    expect(getByText('Sure?').classList.contains('vamp-twostage__off')).toBe(false);
+    expect(getByText('New Session').classList.contains('vamp-twostage__off')).toBe(true);
   });
 
   it('stands down on blur and after the timeout', async () => {
     vi.useFakeTimers();
-    const { getByText, queryByText } = render(h(SceneTools, null));
-    await act(() => { fireEvent.click(getByText('New Session')); });
-    await act(() => { fireEvent.blur(getByText('Sure?')); });
-    expect(queryByText('Sure?')).toBeNull();
-    await act(() => { fireEvent.click(getByText('New Session')); });
+    const { getByRole, queryByRole } = render(h(SceneTools, null));
+    await act(() => { fireEvent.click(getByRole('button', { name: 'New Session' })); });
+    await act(() => { fireEvent.blur(getByRole('button', { name: /^Confirm new session/ })); });
+    expect(queryByRole('button', { name: /^Confirm new session/ })).toBeNull();
+    await act(() => { fireEvent.click(getByRole('button', { name: 'New Session' })); });
     await act(() => { vi.advanceTimersByTime(4000); });
-    expect(queryByText('Sure?')).toBeNull();
+    expect(queryByRole('button', { name: /^Confirm new session/ })).toBeNull();
     expect(character.value.xpTriggers).toEqual([true, true, false]);
   });
 });

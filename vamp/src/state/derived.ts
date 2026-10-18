@@ -7,6 +7,7 @@ import type {
   Power, Prerequisite, PrereqOption, AgeBracket, ProjectPower,
 } from '../data/types';
 import type { GameData } from '../data/loader';
+import { EXCLUSIVE_DISCIPLINES, FORMER_PLAYBOOK_EXCLUDED, formerDisciplinePool, getDisciplineConfig } from './disciplineConfig';
 
 export const gameData = signal<GameData | null>(null);
 
@@ -35,13 +36,36 @@ export const huntingStat = computed<StatName | null>(() => {
   return parseHuntingStat(pt.huntingStat);
 });
 
+/* A brand-new Osirian's chosen former Playbook, null while unchosen; undefined for anyone
+   else, side-grades included, since their kept Disciplines need no pick */
+export function brandNewOsirianFormer(char: CharacterState, data: GameData | null): Playbook | null | undefined {
+  if (char.playbook !== 'Osirian' || char.osirianSidegrade) return undefined;
+  if (FORMER_PLAYBOOK_EXCLUDED.has(char.formerPlaybook)) return null;
+  return data?.playbooks.find(p => p.name === char.formerPlaybook) ?? null;
+}
+
+/* The pool a brand-new Osirian picks its 1 Discipline from, or undefined when there's none */
+export function osirianFormerPool(char: CharacterState, data: GameData | null): string[] | undefined {
+  const former = brandNewOsirianFormer(char, data);
+  return former && data ? formerDisciplinePool(former, data.disciplines.map(d => d.slug)) : undefined;
+}
+
+/* Disciplines an Osirian's past bloodline adds to its options when judging Predator Type overlap:
+   a side-grade's whole old option list, a brand-new Osirian's former pool */
+export function osirianOverlapPool(char: CharacterState, data: GameData | null): string[] | undefined {
+  if (!char.osirianSidegrade || char.playbook !== 'Osirian') return osirianFormerPool(char, data);
+  const former = data?.playbooks.find(p => p.name === char.formerPlaybook);
+  return former ? getDisciplineConfig(former, data!.disciplines.map(d => d.slug)).options.map(o => o.slug) : undefined;
+}
+
 /* Disciplines auto-granted by Playbook text (e.g. "granted", "exclusive access") */
 export const grantedDisciplineSlugs = computed<Set<string>>(() =>
-  computeGrantedDisciplineSlugs(currentPlaybook.value, currentPredatorType.value, gameData.value),
+  computeGrantedDisciplineSlugs(currentPlaybook.value, currentPredatorType.value, gameData.value,
+    osirianOverlapPool(character.value, gameData.value)),
 );
 
 export function computeGrantedDisciplineSlugs(
-  pb: Playbook | null, pt: PredatorType | null, data: GameData | null,
+  pb: Playbook | null, pt: PredatorType | null, data: GameData | null, formerPool?: string[],
 ): Set<string> {
   if (!pb || !data) return new Set();
 
@@ -67,7 +91,7 @@ export function computeGrantedDisciplineSlugs(
       d => d.name.toLowerCase() === pt.discipline.toLowerCase()
     );
     if (ptDisc) {
-      const pbOptionSlugs = linkedNames.map(n => slugify(n));
+      const pbOptionSlugs = [...linkedNames.map(n => slugify(n)), ...(formerPool ?? [])];
       /* Mirrors getDisciplineConfig: "Choose any N" or no linked names means every Discipline is an option */
       const optionsAreAll = pb.name !== 'Thin-Blood'
         && (/choose\s+any\s+\d+/i.test(raw) || linkedNames.length === 0);
@@ -89,9 +113,10 @@ export function predatorTypeChangePatch(newPtName: string): Partial<CharacterSta
   const c = character.value;
   if (!data || !pb || newPtName === c.predatorType) return patch;
 
-  const oldGranted = computeGrantedDisciplineSlugs(pb, currentPredatorType.value, data);
+  const pool = osirianOverlapPool(c, data);
+  const oldGranted = computeGrantedDisciplineSlugs(pb, currentPredatorType.value, data, pool);
   const newPt = data.predatorTypes.find(p => p.name === newPtName) ?? null;
-  const newGranted = computeGrantedDisciplineSlugs(pb, newPt, data);
+  const newGranted = computeGrantedDisciplineSlugs(pb, newPt, data, pool);
   const dropped = [...oldGranted].filter(s => !newGranted.has(s));
   if (dropped.length === 0) return patch;
 
@@ -154,11 +179,6 @@ export const startingDisciplineSlugs = computed<Set<string>>(() => {
   return slugs;
 });
 
-/* Exclusive Disciplines can never be purchased */
-const EXCLUSIVE_DISCIPLINES = new Set([
-  'melpominee', 'daimonion', 'bardo', 'thin-blood-alchemy', 'psychotrophia',
-]);
-
 export function isExclusiveDiscipline(slug: string): boolean {
   return EXCLUSIVE_DISCIPLINES.has(slug);
 }
@@ -193,8 +213,8 @@ export function parseXPValue(str: string): number {
 /* Baali Holy Repulsion: 3 mandatory Folkloric Banes at half their combined XP (+3, not +6) */
 export const BAALI_GRANTED_BANE_NAMES = ['Holy Water', "Ding-Dong Don't", 'Holy Symbols'];
 
-export function baaliGrantedBaneEntries(): CharacterState['folkloricBanes'] {
-  const all = gameData.value?.optionalExtras?.folkloricBanes ?? [];
+export function baaliGrantedBaneEntries(data: GameData | null = gameData.value): CharacterState['folkloricBanes'] {
+  const all = data?.optionalExtras?.folkloricBanes ?? [];
   return BAALI_GRANTED_BANE_NAMES.map(name => ({
     baneName: name,
     xpGain: all.find(b => b.baneName === name)?.xpGain ?? '+0 XP',
@@ -332,9 +352,8 @@ export function getPowerStatus(power: Power, disciplineSlug: string): PowerWithS
   const discBP = effectiveDisciplineBP.value;
 
   if (char.knownPowers.includes(power.name)) {
-    /* Past its Humanity threshold a Power stays learned but can't be used */
-    const dormant = isHumanityGated(disciplineSlug)
-      ? levelLockReason(disciplineSlug, power.level, char.humanity, discBP) : null;
+    /* Past its BP or Humanity threshold a Power stays learned but can't be used */
+    const dormant = levelLockReason(disciplineSlug, power.level, char.humanity, discBP);
     return { power, status: 'known', lockReason: dormant, prerequisites: prereqs };
   }
 
@@ -394,7 +413,7 @@ export function getProjectPowerStatus(pp: ProjectPower): ProjectPowerWithStatus 
   const discBP = effectiveDisciplineBP.value;
 
   if (char.knownProjectPowers.includes(pp.name)) {
-    return { pp, status: 'known', lockReason: null };
+    return { pp, status: 'known', lockReason: pp.level > discBP ? `Requires BP ${pp.level} (current: ${discBP})` : null };
   }
   if (pp.level > discBP) {
     return { pp, status: 'locked', lockReason: `Requires BP ${pp.level} (current: ${discBP})` };

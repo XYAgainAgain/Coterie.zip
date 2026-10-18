@@ -332,18 +332,35 @@ describe('Age Bracket re-base', () => {
 
   it('drops free Powers the lower BP cannot hold and names them', () => {
     setChar({ bp: 1, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Mesmerize'] });
-    const { patch, notice } = fitToBracket(character.value, data);
+    const { patch, drops } = fitToBracket(character.value, data);
     expect(patch.knownPowers).toEqual(['Compel']);
-    expect(notice).toMatch(/BP 1 can't hold Mesmerize, so it was dropped/);
+    expect(drops).toEqual([{ name: 'Mesmerize', kind: 'power', reason: 'bp' }]);
+  });
+
+  it("keeps a Predator Type Discipline's bonus Power", () => {
+    setChar({ bp: 1, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Cloud Memory'] });
+    expect(fitToBracket(character.value, data).patch.knownPowers).toEqual(['Compel']);
+    setChar({ bp: 1, predatorType: 'Siren', unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Cloud Memory'] });
+    expect(fitToBracket(character.value, data).patch.knownPowers).toEqual(['Compel', 'Cloud Memory']);
+  });
+
+  it("gives no bonus Power when the Predator Type Discipline isn't a Playbook option", () => {
+    const apart = structuredClone(data);
+    apart.playbooks[0].disciplines = '[Auspex](a.md)';
+    setChar({ bp: 1, predatorType: 'Siren', unlockedDisciplines: ['dominate', 'auspex'], knownPowers: ['Compel', 'Cloud Memory'] });
+    expect(fitToBracket(character.value, apart).patch.knownPowers).toEqual(['Compel']);
   });
 
   it('keeps one free Power per level, earliest first, and drops what required the rest', () => {
     const dupData = structuredClone(data);
     dupData.disciplines[0].powers.push(power('Entrancement', 2));
     setChar({ bp: 3, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Entrancement', 'Mesmerize', 'Forgetful Mind'] });
-    const { patch, notice } = fitToBracket(character.value, dupData);
+    const { patch, drops } = fitToBracket(character.value, dupData);
     expect(patch.knownPowers).toEqual(['Compel', 'Entrancement']);
-    expect(notice).toMatch(/Mesmerize and Forgetful Mind/);
+    expect(drops).toEqual([
+      { name: 'Mesmerize', kind: 'power', reason: 'bp' },
+      { name: 'Forgetful Mind', kind: 'power', reason: 'prereq', needs: 'Mesmerize' },
+    ]);
   });
 
   it('drops Rituals above the lower BP', () => {
@@ -357,23 +374,24 @@ describe('Age Bracket re-base', () => {
       merits: [{ name: 'Iron Gullet', xpCost: '3' }, { name: 'Haven', xpCost: '2' }],
       flaws: [{ name: 'Prey Exclusion', xpGain: '2' }, { name: 'Dark Secret', xpGain: '1' }],
     });
-    const { patch, notice } = fitToBracket(character.value, data);
+    const { patch, drops } = fitToBracket(character.value, data);
     expect(patch.merits).toEqual([{ name: 'Iron Gullet', xpCost: '3' }]);
     expect(patch.flaws).toHaveLength(2);
     expect(patch.xp).toBe(2);
-    expect(notice).toMatch(/Haven/);
+    expect(drops).toEqual([{ name: 'Haven', kind: 'merit', reason: 'bp' }]);
   });
 
   it('drops Merits the fresh pool cannot pay for', () => {
     setChar({ bp: 1, merits: [{ name: 'Iron Gullet', xpCost: '3' }] });
-    const { patch } = fitToBracket(character.value, data);
+    const { patch, drops } = fitToBracket(character.value, data);
     expect(patch.merits).toEqual([]);
     expect(patch.xp).toBe(2);
+    expect(drops).toEqual([{ name: 'Iron Gullet', kind: 'merit', reason: 'xp' }]);
   });
 
   it('leaves a sheet that already fits alone', () => {
     setChar({ bp: 2, unlockedDisciplines: ['dominate'], knownPowers: ['Compel', 'Mesmerize'] });
-    expect(fitToBracket(character.value, data).notice).toBeNull();
+    expect(fitToBracket(character.value, data).drops).toEqual([]);
   });
 });
 

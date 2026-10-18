@@ -342,7 +342,10 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
           aria-label={clearArmed.value ? 'Confirm clear custom theme' : 'Clear custom theme'}
           title={clearArmed.value ? 'Click again to delete the custom theme' : undefined}
         >
-          {clearArmed.value ? 'Sure?' : 'Clear'}
+          <span class="vamp-twostage">
+            <span class={clearArmed.value ? 'vamp-twostage__off' : ''}>Clear</span>
+            <span class={clearArmed.value ? '' : 'vamp-twostage__off'}>Sure?</span>
+          </span>
         </button>
       </div>
 
@@ -648,7 +651,7 @@ function RecreateRow() {
 
   return (
     <div class="vamp-settings__sub">
-      <p class="vamp-settings__sub-note">Re-enter creation to change selections. Nothing will be deleted.</p>
+      <p class="vamp-settings__sub-note">Re-enter creation to change selections. Switching Playbooks asks before resetting anything.</p>
       <button
         class={`vamp-settings__action ${confirm.value ? 'vamp-settings__action--confirm' : ''}`}
         onClick={onClick}

@@ -1,3 +1,4 @@
+import { Fragment } from 'preact';
 import { useEffect, useId } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { switchContentTab } from '../../state/panel';
@@ -5,17 +6,18 @@ import { currentPlaybook, gameData, statCap, parseXPValue, xpRange, grantedBaneX
 import { character, updateCharacter, removePendingUpgrade, type CharacterState } from '../../state/character';
 import {
   buyStat, buyBP, BP_LOCKED_PLAYBOOKS, refundPurchase, refundBlocker, purchaseLabel,
-  buyMerit, takeFlaw, takeBane, takeBothBanes,
+  buyMerit, takeFlaw, takeBane, takeBothBanes, xpStepRebase,
 } from '../../state/purchases';
-import { confirmSpend, confirmRefund, confirmGain } from '../confirmSpend';
+import { confirmSpend, confirmRefund, confirmGain, confirmPoolGain } from '../confirmSpend';
 import { editMode, enterDisciplineBuyMode, viewingOtherSheet } from '../../state/ui';
-import { creationMode, creationStep } from '../../state/creation';
+import { creationMode, creationStep, stepComplete, xpStepSnapshotDue } from '../../state/creation';
 import { renderGameMarkdown } from '../../data/transforms';
 import { STAT_NAMES } from '../../data/types';
 import type { StatName, Merit, Flaw } from '../../data/types';
 import { CollapsibleSection, confirmBuyAdvancedMove } from './shared';
 import { onActivateKey } from './MovesPanel';
 import { showToast } from '../../state/toasts';
+import { checkLimitEligibility, getSubSelectionOptions } from '../../state/meritLimits';
 
 /* Creation XP is pool minus spent, so shrinking the pool below what's spent can't land */
 function warnNegativeXP(what: string, nextXP: number) {
@@ -39,131 +41,12 @@ function sortByXPThenName<T extends { name: string }>(items: T[], xpOf: (item: T
   );
 }
 
-function checkLimitEligibility(
-  limit: string,
-  char: CharacterState,
-): boolean {
-  if (limit === '—' || limit === '—') return true;
-
-  /* "Requires X access" */
-  const reqAccess = limit.match(/^Requires\s+(.+?)\s+access$/i);
-  if (reqAccess) {
-    const disc = reqAccess[1].toLowerCase().replace(/\s+/g, '-');
-    return char.unlockedDisciplines.some(d => d.toLowerCase().replace(/\s+/g, '-') === disc);
-  }
-
-  /* "BP N or lower" / "BP N or higher" / "BP N+" */
-  const bpLow = limit.match(/^BP\s+(\d+)\s+or\s+lower$/i);
-  if (bpLow) return char.bp <= parseInt(bpLow[1]);
-  const bpHigh = limit.match(/^BP\s+(\d+)(?:\s+or\s+higher|\+)$/i);
-  if (bpHigh) return char.bp >= parseInt(bpHigh[1]);
-
-  /* "Unavailable to X" (Playbook or Predator Type name) */
-  const unavail = limit.match(/^Unavailable to\s+(.+)$/i);
-  if (unavail) {
-    const targets = unavail[1].split(/(?:,\s*|\s+(?:and|&)\s+)/i)
-      .map(s => s.replace(/\*/g, '').replace(/\s+Predator\s+Type$/i, '').trim());
-    for (const t of targets) {
-      if (t.toLowerCase() === char.playbook.toLowerCase()) return false;
-      if (t.toLowerCase() === char.predatorType.toLowerCase()) return false;
-      /* "Nosferatu with *Monstrous Visage* Bane" — the named Bane may be the
-         clan's standard Bane or its variant; resolve via clanBaneVariants. */
-      const withBane = t.match(/^(.+?)\s+with\s+(?:the\s+)?(.+?)\s+(?:Variant\s+)?Bane$/i);
-      if (withBane) {
-        const pb = withBane[1].trim();
-        const baneName = withBane[2].replace(/\*/g, '').trim().toLowerCase();
-        if (pb.toLowerCase() === char.playbook.toLowerCase()) {
-          const variantName = gameData.value?.optionalExtras?.clanBaneVariants
-            .find(v => v.clan.toLowerCase() === pb.toLowerCase())?.baneName.toLowerCase();
-          const hasNamedBane = baneName === variantName
-            ? char.baneChoice === 'variant' || char.baneChoice === 'both'
-            : char.baneChoice === 'standard' || char.baneChoice === 'both';
-          if (hasNamedBane) return false;
-        }
-      }
-      /* "anyone incapable of the Embrace" */
-      if (/incapable of the Embrace/i.test(t)) {
-        if (['Ghoul', 'Thin-Blood', 'Osirian'].includes(char.playbook)) return false;
-      }
-    }
-    return true;
-  }
-
-  /* "Requires *X* or *Y* Predator Type" */
-  const reqPT = limit.match(/^Requires\s+(.+?)\s+Predator\s+Type$/i);
-  if (reqPT) {
-    const pts = reqPT[1].split(/(?:,\s*|\s+or\s+)/i).map(s => s.replace(/\*/g, '').trim());
-    return pts.some(p => p.toLowerCase() === char.predatorType.toLowerCase());
-  }
-
-  /* "Requires Toreador or Daughter of Cacophony" (plain Playbook name; asterisked
-     item prereqs like "Requires *Dark Secret*" fall through to reqItem below) */
-  const reqPB = limit.match(/^Requires\s+(.+)$/i);
-  if (reqPB && !reqPB[1].includes('access') && !reqPB[1].includes('Predator') && !reqPB[1].startsWith('*')) {
-    const pbs = reqPB[1].split(/(?:,\s*|\s+or\s+)/i).map(s => s.replace(/\*/g, '').trim());
-    return pbs.some(p => p.toLowerCase() === char.playbook.toLowerCase());
-  }
-
-  /* "X Only" or "Only X" (data uses plural like "Only Ghouls" for Playbook "Ghoul") */
-  const onlyMatch = limit.match(/^(.+?)\s+Only$/i) ?? limit.match(/^Only\s+(.+)$/i);
-  if (onlyMatch) {
-    const target = onlyMatch[1].replace(/\*/g, '').trim().toLowerCase();
-    const pb = char.playbook.toLowerCase();
-    return target === pb || target === pb + 's';
-  }
-
-  /* "Can't have *X* Merit/Flaw" */
-  const cantHave = limit.match(/^Can'?t\s+have\s+\*?(.+?)\*?\s+(?:Merit|Flaw)$/i);
-  if (cantHave) {
-    const name = cantHave[1].trim();
-    return !char.merits.some(m => m.name === name) && !char.flaws.some(f => f.name === name);
-  }
-
-  /* "Requires *X*" (prerequisite: another Merit, Flaw, or Folkloric Bane) */
-  const reqItem = limit.match(/^Requires\s+\*(.+?)\*(?:\s+Folkloric\s+Bane)?$/i);
-  if (reqItem) {
-    const name = reqItem[1].trim();
-    return char.merits.some(m => m.name === name)
-      || char.flaws.some(f => f.name === name)
-      || char.folkloricBanes.some(b => b.baneName === name);
-  }
-
-  /* Combined rules like "BP 3+, unavailable to *Orbiter* Predator Type" */
-  if (limit.includes(',')) {
-    return limit.split(',').map(s => s.trim()).every(part => checkLimitEligibility(part, char));
-  }
-
-  return true;
-}
-
 function checkMeritEligibility(merit: Merit, char: CharacterState): boolean {
-  return checkLimitEligibility(merit.limit, char);
+  return checkLimitEligibility(merit.limit, char, gameData.value);
 }
 
 function checkFlawEligibility(flaw: Flaw, char: CharacterState): boolean {
-  return checkLimitEligibility(flaw.limit, char);
-}
-
-const CLAN_PLAYBOOKS = [
-  'Banu Haqim', 'Brujah', 'Gangrel', 'Hecata', 'Lasombra', 'Malkavian',
-  'The Ministry', 'Nosferatu', 'Ravnos', 'Salubri', 'Toreador', 'Tremere',
-  'Tzimisce', 'Ventrue',
-];
-
-type SubSelectionDef = { options: string[] | ((char: CharacterState) => string[]) };
-
-const SUB_SELECTIONS: Record<string, SubSelectionDef> = {
-  'Fight or Flight': { options: ['Fight', 'Flight'] },
-  'Peculiarly Off-Putting': { options: (char) => CLAN_PLAYBOOKS.filter(c => c !== char.playbook) },
-  'Inherited Bane': { options: (char) => CLAN_PLAYBOOKS.filter(c => c !== char.playbook) },
-  'Narrow Appetence': { options: ['Choleric', 'Melancholic', 'Sanguine', 'Phlegmatic'] },
-  'Baneful Blood': { options: [...CLAN_PLAYBOOKS] },
-};
-
-function getSubSelectionOptions(name: string, char: CharacterState): string[] | null {
-  const def = SUB_SELECTIONS[name];
-  if (!def) return null;
-  return typeof def.options === 'function' ? def.options(char) : def.options;
+  return checkLimitEligibility(flaw.limit, char, gameData.value);
 }
 
 /* All rendered markdown here is from Coterie's verified JSON parsers (trusted content) */
@@ -180,25 +63,13 @@ export function AdvancementPanel() {
   const projectedBp = char.bp + char.pendingUpgrades.filter(u => u.type === 'bp').length;
   const cap = statCap.value;
 
-  /* Snapshot starting Disciplines + set initial XP on first visit to XP step.
-     Uses startingDisciplines as the persistence guard so remounting the panel
-     (switching tabs) doesn't clobber XP. Reset when Playbook changes. */
+  /* Snapshot starting Disciplines and re-base XP on the first XP-step visit, and again after a
+     Playbook switch empties the snapshot; the snapshot guards against remounts clobbering XP */
   useEffect(() => {
     if (!isCreation) return;
     const cur = character.value;
-    if (cur.startingDisciplines.length === 0 && cur.unlockedDisciplines.length > 0) {
-      /* Granted Banes (Baali) exist before this snapshot, so fold their XP in here;
-         user-chosen extras come later and adjust XP imperatively */
-      const base = Math.min(10, Math.max(1, cur.bp) * 2 + grantedBaneXP(cur.folkloricBanes));
-      /* The pool restarts here, so earlier buys can't be refunded into it */
-      updateCharacter({
-        startingDisciplines: [...cur.unlockedDisciplines],
-        xp: base,
-        purchases: [],
-        pendingUpgrades: [],
-      });
-    }
-  }, [isCreation, char.unlockedDisciplines.length]);
+    if (xpStepSnapshotDue(cur)) updateCharacter(xpStepRebase(cur));
+  }, [isCreation, char.unlockedDisciplines.length, stepComplete.value.disciplines]);
 
   /* Display-only formula breakdown (XP itself is managed imperatively by each toggle/purchase) */
   const bpBase = Math.max(1, char.bp) * 2;
@@ -244,7 +115,14 @@ export function AdvancementPanel() {
     }
   }
 
-  function toggleFlaw(name: string, xpGain: string, chosenXP?: string) {
+  /* In creation a gain lands in the starting pool; warn first if its 10 XP cap would eat part of it.
+     A sheet that changed while the dialog was up is stale, so the pick is dropped. */
+  async function poolGainOK(cur: CharacterState, next: CharacterState, gain: number) {
+    if (!isCreation) return true;
+    return await confirmPoolGain(gain, startingXPPool(next) - startingXPPool(cur)) && character.value === cur;
+  }
+
+  async function toggleFlaw(name: string, xpGain: string, chosenXP?: string) {
     const effectiveGain = chosenXP ?? xpGain;
     const cur = character.value;
     const spent = startingXPPool(cur) - cur.xp;
@@ -260,6 +138,7 @@ export function AdvancementPanel() {
     } else {
       const selection = flawSeed(name, cur);
       const nextFlaws = [...cur.flaws, { name, xpGain: effectiveGain, ...(selection ? { selection } : {}) }];
+      if (!(await poolGainOK(cur, { ...cur, flaws: nextFlaws }, parseXPValue(effectiveGain)))) return;
       updateCharacter({
         flaws: nextFlaws,
         ...(isCreation ? { xp: startingXPPool({ ...cur, flaws: nextFlaws }) - spent } : {}),
@@ -277,7 +156,7 @@ export function AdvancementPanel() {
     updateCharacter({ flaws: cur.flaws.map(f => f.name === name ? { ...f, selection } : f) });
   }
 
-  function toggleFolkloricBane(baneName: string, xpGain: string) {
+  async function toggleFolkloricBane(baneName: string, xpGain: string) {
     const cur = character.value;
     const spent = startingXPPool(cur) - cur.xp;
     const existing = cur.folkloricBanes.find(b => b.baneName === baneName);
@@ -293,6 +172,7 @@ export function AdvancementPanel() {
       });
     } else {
       const nextBanes = [...cur.folkloricBanes, { baneName, xpGain, fromPlaybookBane: false }];
+      if (!(await poolGainOK(cur, { ...cur, folkloricBanes: nextBanes }, parseXPValue(xpGain)))) return;
       updateCharacter({
         folkloricBanes: nextBanes,
         ...(isCreation ? { xp: startingXPPool({ ...cur, folkloricBanes: nextBanes }) - spent } : {}),
@@ -300,11 +180,12 @@ export function AdvancementPanel() {
     }
   }
 
-  function setLocalBaneChoice(choice: 'standard' | 'variant' | 'both') {
+  async function setLocalBaneChoice(choice: 'standard' | 'variant' | 'both') {
     const cur = character.value;
     const spent = startingXPPool(cur) - cur.xp;
     const nextXP = startingXPPool({ ...cur, baneChoice: choice }) - spent;
     if (isCreation && nextXP < 0) { warnNegativeXP('Switching Banes', nextXP); return; }
+    if (choice === 'both' && !(await poolGainOK(cur, { ...cur, baneChoice: choice }, 5))) return;
     updateCharacter({
       baneChoice: choice,
       ...(isCreation ? { xp: nextXP } : {}),
@@ -435,8 +316,8 @@ export function AdvancementPanel() {
           <div class="vamp-adv-bane-variant">
             {(['standard', 'variant', 'both'] as const).map(opt => {
               const variant = optExtras.clanBaneVariants.find(v => v.clan === char.playbook);
-              const label = opt === 'standard' ? 'Standard Bane'
-                : opt === 'variant' ? (variant?.baneName ?? 'Variant Bane')
+              const label = opt === 'standard' ? (pb?.baneName ? `Standard Bane: ${pb.baneName}` : 'Standard Bane')
+                : opt === 'variant' ? (variant ? `Variant Bane: ${variant.baneName}` : 'Variant Bane')
                 : 'Both (+5 XP)';
               return (
                 <label key={opt} class={`vamp-adv-radio ${char.baneChoice === opt ? 'vamp-adv-radio--active' : ''}`}>
@@ -454,15 +335,22 @@ export function AdvancementPanel() {
                 </label>
               );
             })}
-            {char.baneChoice === 'variant' || char.baneChoice === 'both' ? (() => {
+            {(() => {
               const variant = optExtras.clanBaneVariants.find(v => v.clan === char.playbook);
-              if (!variant) return null;
-              return (
-                <div class="vamp-adv-bane-variant__desc"
-                  dangerouslySetInnerHTML={{ __html: renderGameMarkdown(variant.consequences) }}
-                />
-              );
-            })() : null}
+              const shown = [
+                char.baneChoice !== 'variant' && pb ? { name: pb.baneName, text: pb.baneDescription } : null,
+                char.baneChoice !== 'standard' && variant ? { name: variant.baneName, text: variant.consequences } : null,
+              ].filter(b => b !== null);
+              /* Names only when both show, since the checked radio already names a single one */
+              return shown.map(b => (
+                <Fragment key={b.name}>
+                  {char.baneChoice === 'both' && <div class="vamp-rpanel-tier__label">{b.name}</div>}
+                  <div class="vamp-adv-bane-variant__desc"
+                    dangerouslySetInnerHTML={{ __html: renderGameMarkdown(b.text) }}
+                  />
+                </Fragment>
+              ));
+            })()}
           </div>
         </CollapsibleSection>
       )}

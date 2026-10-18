@@ -92,7 +92,8 @@ export function App() {
           onAnimationEnd={e => (e.currentTarget as HTMLElement).classList.remove('vamp-header__title--flicker')}
         >Vamp</a>
         <div class="vamp-header__spacer" />
-        <SiteSearch />
+        {/* The creation steps take over the header's center, where the search sits */}
+        {!creationMode.value && <SiteSearch />}
         <div class="vamp-header__spacer" />
         {creationMode.value && <CreationProgress />}
         <div class={`vamp-header__controls ${guideActive.value && currentGuideStep.value?.zone === 'header' ? 'guide-spotlight' : ''}`}>

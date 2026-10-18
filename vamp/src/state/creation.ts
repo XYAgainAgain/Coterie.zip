@@ -1,6 +1,7 @@
 import { signal, computed } from '@preact/signals';
 import { character, updateCharacter } from './character';
-import { grantedDisciplineSlugs, currentPlaybook } from './derived';
+import { grantedDisciplineSlugs, currentPlaybook, gameData, osirianFormerPool, brandNewOsirianFormer } from './derived';
+import type { CharacterState } from './character';
 
 export type CreationStep =
   | 'name'
@@ -78,22 +79,34 @@ function predatorSkippable(ageBracket: string, playbook: string): boolean {
 /* Minimum user picks required (excluding auto-granted Disciplines) */
 function minUserPicks(playbook: string): number {
   if (playbook === 'Thin-Blood') return 0;
+  /* Osirian side-grades keep their old Disciplines; a brand-new one's pick is checked against its pool */
+  if (playbook === 'Osirian') return 0;
   if (playbook === 'Ghoul') return 1;
   const pb = currentPlaybook.value;
   if (!pb) return 2;
   if (/exclusive\s+access|granted|automatically\s+receive/i.test(pb.disciplines)) {
-    /* Osirian has exclusive access but "Choose a former Clan" (no digit), not "Choose 1 additional" */
     return /choose\s+\d+/i.test(pb.disciplines) ? 1 : 0;
   }
   return 2;
 }
 
-function disciplineStepDone(c: { playbook: string; unlockedDisciplines: string[] }): boolean {
+function disciplineStepDone(c: CharacterState): boolean {
+  if (brandNewOsirianFormer(c, gameData.value) !== undefined) {
+    const pool = osirianFormerPool(c, gameData.value) ?? [];
+    const bought = new Set(c.purchases.flatMap(p => p.type === 'discipline-access' ? [p.slug] : []));
+    return c.unlockedDisciplines.some(s => pool.includes(s) && !bought.has(s));
+  }
   const required = minUserPicks(c.playbook);
   if (required === 0) return true;
   const granted = grantedDisciplineSlugs.value;
   const userPicks = c.unlockedDisciplines.filter(s => !granted.has(s)).length;
   return userPicks >= required;
+}
+
+/* The XP step snapshots starting Disciplines and re-bases XP only once every creation pick is in,
+   so a granted Discipline or a first pick can't be frozen in alone */
+export function xpStepSnapshotDue(c: CharacterState): boolean {
+  return c.startingDisciplines.length === 0 && c.unlockedDisciplines.length > 0 && disciplineStepDone(c);
 }
 
 /* A Conviction pairs with the Touchstone at the same index */

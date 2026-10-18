@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 
-export type ToastType = 'error' | 'warning' | 'info' | 'success';
+export type ToastType = 'error' | 'warning' | 'info' | 'success' | 'neutral';
 
 export interface Toast {
   id: number;

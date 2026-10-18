@@ -2,8 +2,8 @@ import { useSignal, useSignalEffect } from '@preact/signals';
 import {
   accessibleDisciplineData, getPowerStatus, getProjectPowerStatus, gameData, currentPlaybook,
   currentPredatorType, effectiveDisciplineBP, isExclusiveDiscipline,
-  disciplineAccessCost, powerXPCost, startingDisciplineSlugs, projectPowerBudget,
-  type ProjectPowerWithStatus,
+  disciplineAccessCost, powerXPCost, startingDisciplineSlugs, projectPowerBudget, brandNewOsirianFormer,
+  osirianOverlapPool, type ProjectPowerWithStatus,
 } from '../state/derived';
 import {
   character, updateCharacter, learnPower,
@@ -20,6 +20,7 @@ import { PowerCard, onActivateKey, type PowerBuyInfo } from './PowerCard';
 import { renderGameMarkdown } from '../data/transforms';
 import type { Discipline, ProjectPower, Playbook, PredatorType } from '../data/types';
 import type { GameData } from '../data/loader';
+import { getDisciplineConfig } from '../state/disciplineConfig';
 
 /* All rendered markdown is from Coterie's verified JSON parsers (trusted content) */
 
@@ -36,7 +37,7 @@ async function confirmBuyPower(powerName: string, level: number, disciplineSlug:
 
 function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverlapBonus, buyMode, onRemove }: {
   discipline: Discipline;
-  creationToggle?: { selected: boolean; granted: boolean; bought?: boolean; disabled: boolean; onToggle: () => void };
+  creationToggle?: { selected: boolean; granted: boolean; bought?: boolean; kept?: boolean; disabled: boolean; onToggle: () => void };
   maxFreePowers?: number;
   hasOverlapBonus?: boolean;
   buyMode?: {
@@ -46,6 +47,8 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
   onRemove?: { canRemove: boolean; handler: () => void };
 }) {
   const isCreation = !!creationToggle;
+  /* A kept Discipline (held outside the Playbook's list) arrives whole; creation can't add or drop its picks */
+  const frozen = !!creationToggle?.kept;
   const isBuying = !!buyMode;
   const isSelected = creationToggle?.selected ?? false;
   const expanded = useSignal(isCreation || isBuying);
@@ -55,7 +58,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
   /* Project Powers: pickable for a selected/granted discipline in creation,
      freely add/removable in edit/buy mode, read-only in play. */
   const ppMode: 'play' | 'creation' | 'edit' | null =
-    isCreation ? (isSelected ? 'creation' : null)
+    isCreation ? (frozen ? 'play' : isSelected ? 'creation' : null)
     : isBuying ? 'edit'
     : 'play';
 
@@ -98,8 +101,10 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
         <span class="vamp-disc__name" role="button" tabIndex={0} aria-expanded={expanded.value}
           onKeyDown={onActivateKey(toggleExpanded)}>{discipline.name}</span>
         {creationToggle ? (
-          creationToggle.granted || creationToggle.bought ? (
-            <span class="vamp-disc__badge vamp-disc__badge--granted">{creationToggle.granted ? 'Granted' : 'Bought'}</span>
+          creationToggle.granted || creationToggle.bought || creationToggle.kept ? (
+            <span class="vamp-disc__badge vamp-disc__badge--granted">
+              {creationToggle.granted ? 'Granted' : creationToggle.bought ? 'Bought' : 'Kept'}
+            </span>
           ) : (
             <button
               class={`vamp-btn vamp-btn--sm ${isSelected ? 'vamp-btn--unselect' : 'vamp-btn--select'}`}
@@ -167,7 +172,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
                   disciplineSlug: discipline.slug,
                 } : undefined;
                 return (
-                  <PowerCard key={entry.power.name} entry={entry} buyInfo={knownBuyInfo} creationPick={isCreation} />
+                  <PowerCard key={entry.power.name} entry={entry} buyInfo={knownBuyInfo} creationPick={isCreation && !frozen} />
                 );
               })}
             </div>
@@ -205,14 +210,14 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
                     entry={entry}
                     atPickLimit={atPickLimit || isLevelFull(entry.power.level)}
                     buyInfo={pbi}
-                    creationPick={isCreation}
+                    creationPick={isCreation && !frozen}
                   />
                 );
               })}
             </div>
           )}
 
-          {isCreation && maxFreePowers != null && (
+          {isCreation && !frozen && maxFreePowers != null && (
             <div class={`vamp-disc__pick-count ${atPickLimit ? 'vamp-disc__pick-count--full' : ''}`}>
               {freeKnown.length}/{maxFreePowers} free Powers selected
             </div>
@@ -387,10 +392,11 @@ function ProjectPowerCard({ entry, action }: {
   action?: { label: string; variant: string; disabled?: boolean; onClick: () => void };
 }) {
   const { pp, status, lockReason } = entry;
+  const isDormant = status === 'known' && !!lockReason;
   const expanded = useSignal(false);
   const toggleExpanded = () => { expanded.value = !expanded.value; };
   return (
-    <div class={`vamp-power vamp-power--pp vamp-power--${status}`}>
+    <div class={`vamp-power vamp-power--pp vamp-power--${status}${isDormant ? ' vamp-power--dormant' : ''}`}>
       <div class="vamp-power__header" onClick={toggleExpanded}>
         <span
           class="vamp-power__level"
@@ -399,11 +405,14 @@ function ProjectPowerCard({ entry, action }: {
           {pp.level}
         </span>
         <span class="vamp-power__name" role="button" tabIndex={0} aria-expanded={expanded.value}
-          onKeyDown={onActivateKey(toggleExpanded)}>{pp.name}</span>
+          onKeyDown={onActivateKey(toggleExpanded)}>
+          {pp.name}
+          {isDormant && <span class="vamp-power__pending-note"> (out of reach)</span>}
+        </span>
         {pp.tags.map(tag => (
           <span class="vamp-power__tag" key={tag}>{tag.charAt(0) + tag.slice(1).toLowerCase()}</span>
         ))}
-        {status === 'locked' && lockReason && (
+        {lockReason && (
           <span class="vamp-power__lock" title={lockReason} role="img" aria-label={lockReason} />
         )}
         {action && (
@@ -427,112 +436,6 @@ function ProjectPowerCard({ entry, action }: {
   );
 }
 
-interface DisciplineOption {
-  slug: string;
-  exclusive: boolean;
-  granted: boolean;
-}
-
-interface DisciplineConfig {
-  options: DisciplineOption[];
-  minRequired: number;
-  maxPicks: number;
-  hint: string;
-}
-
-function getDisciplineConfig(
-  pb: { name: string; disciplines: string; category: 'clan' | 'clanless' },
-  allSlugs: string[],
-  patronPlaybook?: { name: string; disciplines: string; category: 'clan' | 'clanless' } | null,
-): DisciplineConfig {
-  const raw = pb.disciplines;
-  const slugify = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
-
-  /* Ghoul: resolve Disciplines from patron's Playbook */
-  if (pb.name === 'Ghoul') {
-    if (!patronPlaybook) {
-      return { options: [], minRequired: 1, maxPicks: 1, hint: 'Select a patron first' };
-    }
-    const patronConfig = getDisciplineConfig(patronPlaybook, allSlugs);
-    const patronSlugs = patronConfig.options.map(o => o.slug);
-    return {
-      options: patronSlugs.map(s => ({ slug: s, exclusive: false, granted: false })),
-      minRequired: 1,
-      maxPicks: 1,
-      hint: `Choose 1 from your patron's Disciplines (${patronPlaybook.name})`,
-    };
-  }
-
-  /* Thin-Blood: exclusive Thin-Blood Alchemy, no creation picks needed */
-  if (pb.name === 'Thin-Blood') {
-    const tbaSlug = slugify('Thin-Blood Alchemy');
-    return {
-      options: [{ slug: tbaSlug, exclusive: true, granted: true }],
-      minRequired: 0,
-      maxPicks: 0,
-      hint: 'Thin-Blood Alchemy is granted exclusively. Other Disciplines can be temporarily accessed through Vitae in play.',
-    };
-  }
-
-  const linkedNames: string[] = [];
-  for (const match of raw.matchAll(/\[([^\]]+)\]\([^)]+\)/g)) {
-    linkedNames.push(match[1].replace(/\*\*/g, ''));
-  }
-
-  const exclusivePattern = /exclusive|only\s+you|unique/i;
-  const hasExclusive = exclusivePattern.test(raw);
-
-  const anyMatch = raw.match(/choose\s+any\s+(\d+)/i);
-  if (anyMatch) {
-    const count = parseInt(anyMatch[1], 10);
-    return {
-      options: allSlugs.map(s => ({ slug: s, exclusive: false, granted: false })),
-      minRequired: count,
-      maxPicks: count,
-      hint: `Choose any ${count} Disciplines`,
-    };
-  }
-
-  if (/granted|automatically\s+receive|exclusive\s+access/i.test(raw) && linkedNames.length >= 1) {
-    const grantedSlug = slugify(linkedNames[0]);
-    /* Only include linked names that are actual Discipline slugs (Osirian links to "Clan" page) */
-    const discNames = linkedNames.filter(n => allSlugs.includes(slugify(n)));
-    const options = discNames.map(n => ({
-      slug: slugify(n),
-      exclusive: hasExclusive && slugify(n) === grantedSlug,
-      granted: slugify(n) === grantedSlug,
-    }));
-    const chooseMatch = raw.match(/choose\s+(\d+)/i);
-    const nonGrantedOptions = discNames.filter(n => slugify(n) !== grantedSlug).length;
-    const additionalPicks = nonGrantedOptions === 0 ? 0
-      : chooseMatch ? parseInt(chooseMatch[1], 10) : 1;
-    return {
-      options,
-      minRequired: 1 + additionalPicks,
-      maxPicks: 1 + additionalPicks,
-      hint: additionalPicks > 0
-        ? `${linkedNames[0]} is granted. Choose ${additionalPicks} more.`
-        : `${linkedNames[0]} is granted exclusively.`,
-    };
-  }
-
-  const chooseMatch = raw.match(/choose\s+(\d+)/i);
-  const count = chooseMatch ? parseInt(chooseMatch[1], 10) : 2;
-
-  const options = linkedNames.map(n => ({
-    slug: slugify(n),
-    exclusive: false,
-    granted: false,
-  }));
-
-  return {
-    options: options.length > 0 ? options : allSlugs.map(s => ({ slug: s, exclusive: false, granted: false })),
-    minRequired: count,
-    maxPicks: count,
-    hint: `Choose ${count} to start`,
-  };
-}
-
 function creationGrants(data: GameData | null, pb: Playbook | null, pt: PredatorType | null, char: CharacterState) {
   if (!data || !pb) return null;
   const allSlugs = data.disciplines.map(d => d.slug);
@@ -543,8 +446,10 @@ function creationGrants(data: GameData | null, pb: Playbook | null, pt: Predator
     patronPb = data.playbooks.find(p => p.name === char.ghoulPatron!.bloodline) ?? null;
   }
   if (pb.name === 'Ghoul' && !patronPb) return null;
+  const formerPb = brandNewOsirianFormer(char, data);
+  if (formerPb === null) return null;
 
-  const config = getDisciplineConfig(pb, allSlugs, patronPb);
+  const config = getDisciplineConfig(pb, allSlugs, patronPb, formerPb);
   const grantedSlugs = config.options.filter(o => o.granted).map(o => o.slug);
 
   /* Resolve Predator Type discipline (Ghouls don't get one) */
@@ -556,7 +461,7 @@ function creationGrants(data: GameData | null, pb: Playbook | null, pt: Predator
     );
     if (ptDisc) {
       ptSlug = ptDisc.slug;
-      ptOverlaps = config.options.some(o => o.slug === ptSlug);
+      ptOverlaps = config.options.some(o => o.slug === ptSlug) || !!osirianOverlapPool(char, data)?.includes(ptDisc.slug);
     }
   }
 
@@ -587,7 +492,9 @@ function CreationDisciplineList() {
     return (
       <div class="vamp-disc-list">
         <div class="vamp-disc-creation__hint">
-          Choose a patron bloodline first (in the Playbook step) to see available Disciplines.
+          {pb.name === 'Osirian'
+            ? 'Choose a former Playbook first (in the Playbook step) to see available Disciplines.'
+            : 'Choose a patron bloodline first (in the Playbook step) to see available Disciplines.'}
         </div>
       </div>
     );
@@ -606,6 +513,9 @@ function CreationDisciplineList() {
   if (ptSlug && !ptOverlaps && !displayOptions.some(o => o.slug === ptSlug)) {
     displayOptions.push({ slug: ptSlug, exclusive: false, granted: true });
   }
+  /* Held Disciplines outside this Playbook's list (an Osirian's old bloodline, XP buys) stay visible */
+  const heldElsewhere = new Set(selected.filter(s => !displayOptions.some(o => o.slug === s)));
+  for (const slug of heldElsewhere) displayOptions.push({ slug, exclusive: false, granted: false });
 
   function toggle(slug: string) {
     if (allGranted.includes(slug) || bought.has(slug)) return;
@@ -637,7 +547,7 @@ function CreationDisciplineList() {
           Your Predator Type also grants free access to {pt!.discipline}. It appears below as granted.
         </div>
       )}
-      {ptSlug && ptOverlaps && (
+      {ptSlug && ptOverlaps && !char.osirianSidegrade && (
         <div class="vamp-disc-creation__hint">
           Your Predator Type's Discipline ({pt!.discipline}) overlaps with your starting options. Pick an extra free Power of any level you can access!
         </div>
@@ -662,6 +572,7 @@ function CreationDisciplineList() {
               selected: isSelected || isGranted,
               granted: isGranted,
               bought: bought.has(opt.slug),
+              kept: heldElsewhere.has(opt.slug),
               disabled: atMax,
               onToggle: () => toggle(opt.slug),
             }}

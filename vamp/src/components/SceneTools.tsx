@@ -6,6 +6,7 @@ import { coterieState } from '../state/coterie';
 import { debounce } from '../utils/debounce';
 import { vampConfirm } from '../state/dialog';
 import { useDisarm } from '../utils/useDisarm';
+import { forceToast } from '../state/toasts';
 
 export const staked = signal(false);
 
@@ -53,6 +54,8 @@ export function SceneTools() {
   const notesSaved = useRef(char.combatNotes);
   const sessionArmed = useSignal(false);
   useDisarm(sessionArmed);
+  const sceneFlash = useSignal(false);
+  useDisarm(sceneFlash, 600);
 
   const debouncedInit = useRef(
     debounce((val: string) => {
@@ -133,6 +136,8 @@ export function SceneTools() {
     if (inCoterieNow()) void setMyInitiative(null);
     initDraft.value = '';
     notesDraft.value = '';
+    sceneFlash.value = true;
+    forceToast('A new scene has begun!', 'neutral');
   }
 
   /* Two clicks, since a new session wipes the XP triggers and rewrites the Notebook help note */
@@ -261,10 +266,13 @@ export function SceneTools() {
           aria-label={sessionArmed.value ? 'Confirm new session: clears XP triggers' : 'New Session'}
           title={sessionArmed.value ? 'Click again to start a new session' : 'Clears XP triggers and resets the Notebook help note'}
         >
-          {sessionArmed.value ? 'Sure?' : 'New Session'}
+          <span class="vamp-twostage">
+            <span class={sessionArmed.value ? 'vamp-twostage__off' : ''}>New Session</span>
+            <span class={sessionArmed.value ? '' : 'vamp-twostage__off'}>Sure?</span>
+          </span>
         </button>
         <button class="vamp-scene-btn" onClick={handleNewNight}>New Night</button>
-        <button class="vamp-scene-btn" onClick={handleNewScene}>New Scene</button>
+        <button class={`vamp-scene-btn ${sceneFlash.value ? 'vamp-scene-btn--flash' : ''}`} onClick={handleNewScene}>New Scene</button>
       </div>
 
       <button

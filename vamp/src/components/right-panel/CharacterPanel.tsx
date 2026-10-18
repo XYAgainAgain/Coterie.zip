@@ -1,16 +1,20 @@
 /* All rendered markdown is from Coterie's verified JSON parsers (trusted content, duh) */
 
+import { Fragment } from 'preact';
 import { useRef, useEffect } from 'preact/hooks';
 import {
-  currentPlaybook, currentPredatorType, currentAgeBracket, gameData, baaliGrantedBaneEntries,
-  predatorTypeChangePatch,
+  currentPlaybook, currentPredatorType, currentAgeBracket, gameData, predatorTypeChangePatch,
 } from '../../state/derived';
-import { character, updateCharacter, type CharacterState, type GhoulPatron } from '../../state/character';
-import { refundWiped, wipedByPlaybookChange, isStatBuy, undoAllPurchases, rebasedXP, fitToBracket } from '../../state/purchases';
+import { character, updateCharacter, type GhoulPatron } from '../../state/character';
+import {
+  refundWiped, isStatBuy, fitToBracket, ageBracketPatch, playbookSwitchPatch, formerPlaybookPatch,
+  SEMIMORTAL_PLAYBOOKS, type FitDrop,
+} from '../../state/purchases';
+import { FORMER_PLAYBOOK_EXCLUDED } from '../../state/disciplineConfig';
+import { vampConfirm } from '../../state/dialog';
 import { showToast } from '../../state/toasts';
 import { editMode, viewingOtherSheet } from '../../state/ui';
 import { creationMode, creationStep } from '../../state/creation';
-import { BLANK_CHARACTER } from '../../state/persistence';
 import { EditableTextField } from '../EditableTextField';
 import { renderGameMarkdown, parseStatString } from '../../data/transforms';
 import { STAT_NAMES } from '../../data/types';
@@ -77,78 +81,69 @@ function CustomStatAllocator() {
   );
 }
 
-/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool (less held
-   Merit costs), which undoes every buy since its XP goes back in */
-function ageBracketPatch(
-  char: CharacterState,
-  bracket: { name: string; startingBloodPotency: number; startingHumanity: string },
-): Partial<CharacterState> {
-  const h = bracket.startingHumanity.split(/[^0-9]+/).map(Number).filter(n => !isNaN(n));
-  const bp = bracket.startingBloodPotency;
-  const undone = { ...char, ...undoAllPurchases(char), bp };
-  return {
-    ...undoAllPurchases(char),
-    ageBracket: bracket.name,
-    bp,
-    xp: rebasedXP(undone),
-    humanity: h.length > 0 ? Math.max(...h) : 7,
-  };
+/* Power and Ritual names take bold italics, as the rules format them */
+function FitNotice({ drops }: { drops: FitDrop[] }) {
+  const named = (d: { name: string; kind: string }) =>
+    d.kind === 'power' ? <strong><em>{d.name}</em></strong> : <strong>{d.name}</strong>;
+  const series = (items: FitDrop[]) => items.map((d, i) => (
+    <Fragment key={d.name}>
+      {i > 0 && (i < items.length - 1 ? ', ' : items.length > 2 ? ', and ' : ' and ')}
+      {named(d)}
+    </Fragment>
+  ));
+  const bp = drops.filter(d => d.reason === 'bp');
+  const xp = drops.filter(d => d.reason === 'xp');
+  return (
+    <>
+      {bp.length > 0 && <>Your BP is too low for {series(bp)}. Removed. </>}
+      {drops.map(d => d.reason === 'prereq' && (
+        <Fragment key={d.name}>{named(d)} needs {named({ name: d.needs, kind: 'power' })}. Removed. </Fragment>
+      ))}
+      {xp.length > 0 && <>Your starting XP can't cover {series(xp)}. Removed.</>}
+    </>
+  );
 }
-
-const SEMIMORTAL_PLAYBOOKS = new Set(['Ghoul', 'Thin-Blood']);
 
 function PlaybookDropdown() {
   const data = gameData.value;
   const char = character.value;
   if (!data) return null;
 
-  const clanPlaybooks = data.playbooks.filter(p => p.category === 'clan');
-  const clanless = data.playbooks.filter(p => p.category === 'clanless');
+  /* Semimortal picked first narrows the field to the Playbooks that bracket belongs to */
+  const semimortalFirst = !char.playbook && char.ageBracket === 'Semimortal';
+  const offered = data.playbooks.filter(p => !semimortalFirst || SEMIMORTAL_PLAYBOOKS.has(p.name));
+  const clanPlaybooks = offered.filter(p => p.category === 'clan');
+  const clanless = offered.filter(p => p.category === 'clanless');
 
   return (
     <select
       class="creation-dropdown"
       value={char.playbook}
       onClick={(e) => e.stopPropagation()}
-      onChange={(e) => {
-        const val = (e.target as HTMLSelectElement).value;
-        if (val === char.playbook) return;
-        /* Auto-set the only legal bracket; leaving the pair invalidates a lingering Semimortal. */
-        const semimortal = SEMIMORTAL_PLAYBOOKS.has(val)
-          ? data.ageBrackets.find(b => b.name === 'Semimortal')
-          : undefined;
-        const reset: Partial<CharacterState> = {
-          playbook: val,
-          archetypeName: '',
-          stats: { ...BLANK_CHARACTER.stats },
-          predatorType: '',
-          unlockedDisciplines: [],
-          startingDisciplines: [],
-          knownPowers: [],
-          knownProjectPowers: [],
-          ...refundWiped(character.value, wipedByPlaybookChange),
-          xpTriggers: [],
-          merits: [],
-          flaws: [],
-          folkloricBanes: val === 'Baali' ? baaliGrantedBaneEntries() : [],
-          baneChoice: 'standard',
-          ghoulPatron: val === 'Ghoul' ? char.ghoulPatron : null,
-        };
-        const next = { ...character.value, ...reset };
-        updateCharacter({
-          ...reset,
-          ...(semimortal ? ageBracketPatch(next, semimortal)
-            : char.ageBracket === 'Semimortal' ? {
-              ...undoAllPurchases(next),
-              ageBracket: '', bp: BLANK_CHARACTER.bp, xp: BLANK_CHARACTER.xp, humanity: BLANK_CHARACTER.humanity,
-            } : {}),
-        });
+      onChange={async (e) => {
+        const select = e.currentTarget as HTMLSelectElement;
+        const val = select.value;
+        if (val === character.value.playbook) return;
+        const { notice, sidegrade } = playbookSwitchPatch(character.value, val, data);
+        if (notice && !await vampConfirm(sidegrade ? <strong>{notice}</strong> : notice, {
+          title: sidegrade ? 'The Osirian Path' : 'Switch Playbook',
+          confirmLabel: sidegrade ? 'Walk The Path' : 'Switch',
+          cancelLabel: 'Cancel',
+        })) {
+          select.value = character.value.playbook;
+          return;
+        }
+        /* The patch is built from the live sheet, which may have changed while the dialog was up */
+        if (val === character.value.playbook) return;
+        updateCharacter(playbookSwitchPatch(character.value, val, data).patch);
       }}
     >
       <option value="">Choose Playbook</option>
-      <optgroup label="Clan Playbooks">
-        {clanPlaybooks.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-      </optgroup>
+      {clanPlaybooks.length > 0 && (
+        <optgroup label="Clan Playbooks">
+          {clanPlaybooks.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+        </optgroup>
+      )}
       <optgroup label="Clanless Playbooks">
         {clanless.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
       </optgroup>
@@ -156,7 +151,7 @@ function PlaybookDropdown() {
   );
 }
 
-const PATRON_EXCLUDED = new Set(['Ghoul', 'Thin-Blood', 'Devorari', 'Osirian', 'Baali']);
+const PATRON_EXCLUDED = new Set(['Ghoul', 'Thin-Blood']);
 
 function GhoulPatronPrompt() {
   const char = character.value;
@@ -238,6 +233,29 @@ function GhoulPatronPrompt() {
   );
 }
 
+/* A brand-new Osirian names the bloodline its 1 Discipline comes from; a side-grade's is fixed */
+function FormerPlaybookPrompt() {
+  const char = character.value;
+  const data = gameData.value;
+  const eligible = (data?.playbooks ?? []).filter(p => !FORMER_PLAYBOOK_EXCLUDED.has(p.name));
+  return (
+    <div class="vamp-ghoul-patron">
+      <label class="vamp-ghoul-patron__label">
+        <span class="vamp-ghoul-patron__title">Former Playbook</span>
+        <select
+          class="vamp-input"
+          value={char.formerPlaybook}
+          disabled={char.osirianSidegrade}
+          onChange={e => updateCharacter(formerPlaybookPatch(character.value, (e.target as HTMLSelectElement).value, gameData.value))}
+        >
+          <option value="">Choose...</option>
+          {eligible.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 function PlaybookSection({ creating, focused }: { creating: boolean; focused: boolean }) {
   const pb = currentPlaybook.value;
   const char = character.value;
@@ -285,6 +303,7 @@ function PlaybookSection({ creating, focused }: { creating: boolean; focused: bo
               <div class="vamp-rpanel-tier__body" dangerouslySetInnerHTML={{ __html: renderGameMarkdown(pb.compulsionDescription) }} />
             </div>
             {creating && char.playbook === 'Ghoul' && <GhoulPatronPrompt />}
+            {creating && char.playbook === 'Osirian' && <FormerPlaybookPrompt />}
             {pb.archetypes.length > 0 && (
               <div class="vamp-rpanel-field">
                 <span class="vamp-rpanel-field__label">Archetypes</span>
@@ -386,12 +405,10 @@ function AgeBracketSection({ creating, focused }: { creating: boolean; focused: 
         const bracket = data?.ageBrackets.find(b => b.name === val);
         const cur = character.value;
         if (!bracket || bracket.name === cur.ageBracket) return;
-        /* Age last: its fresh XP pool and cleared ledgers must override the Predator Type refund */
-        const ptPatch = predatorTypeChangePatch('');
-        const patch = { ...ptPatch, ...ageBracketPatch({ ...cur, ...ptPatch }, bracket) };
+        const patch = ageBracketPatch(cur, bracket);
         const fit = fitToBracket({ ...cur, ...patch }, data);
         updateCharacter({ ...patch, ...fit.patch });
-        if (fit.notice) showToast(fit.notice, 'warning');
+        if (fit.drops.length) showToast(<FitNotice drops={fit.drops} />, 'warning');
       }}
     >
       <option value="">Choose Age</option>
@@ -399,7 +416,8 @@ function AgeBracketSection({ creating, focused }: { creating: boolean; focused: 
         .filter(b => {
           const isSemimortalOnly = char.playbook === 'Ghoul' || char.playbook === 'Thin-Blood';
           if (isSemimortalOnly) return b.name === 'Semimortal';
-          if (char.playbook) return b.name !== 'Semimortal';
+          /* A Thin-Blood who side-graded into Osirian keeps Semimortal, so the held bracket always shows */
+          if (char.playbook) return b.name !== 'Semimortal' || b.name === char.ageBracket;
           return true;
         })
         .map(b => <option key={b.name} value={b.name}>{b.name}</option>)}

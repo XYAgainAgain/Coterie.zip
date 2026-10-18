@@ -1,11 +1,14 @@
-import { character, updateCharacter, type CharacterState, type PendingUpgrade, type Purchase } from './character';
+import { character, updateCharacter, BLANK_CHARACTER, type CharacterState, type PendingUpgrade, type Purchase } from './character';
 import {
   gameData, statCapFor, isExclusiveDiscipline, isHumanityGated, disciplineAccessCost, powerXPCost, startingXPPool,
-  overBudgetProjectPowers, parseXPValue, projectPowerBudget,
+  overBudgetProjectPowers, parseXPValue, projectPowerBudget, baaliGrantedBaneEntries, osirianFormerPool,
+  osirianOverlapPool, computeGrantedDisciplineSlugs,
 } from './derived';
+import { FORMER_PLAYBOOK_EXCLUDED, HUMANITY_RIVAL } from './disciplineConfig';
+import { extraAllowed } from './meritLimits';
 import { creationMode } from './creation';
 import { parsePrerequisites, prereqKey, prereqMet } from '../data/transforms';
-import { STAT_NAMES, type StatName, type PrereqOption } from '../data/types';
+import { STAT_NAMES, type StatName, type PrereqOption, type Discipline } from '../data/types';
 import type { GameData } from '../data/loader';
 
 const XP_CAP = 10;
@@ -135,6 +138,15 @@ function ptDisciplineName(char: CharacterState, data: GameData): string | undefi
   return data.predatorTypes.find(pt => pt.name === char.predatorType)?.discipline;
 }
 
+/* Creation's extra free Power only applies when the Predator Type Discipline is also a Playbook option */
+function ptOverlapsPlaybook(char: CharacterState, data: GameData, ptDisc: string): boolean {
+  const slug = data.disciplines.find(d => sameName(d.name, ptDisc))?.slug;
+  if (slug && osirianOverlapPool(char, data)?.includes(slug)) return true;
+  const raw = data.playbooks.find(p => p.name === char.playbook)?.disciplines ?? '';
+  if (/choose\s+any\s+\d+/i.test(raw)) return true;
+  return [...raw.matchAll(/\[([^\]]+)\]\([^)]+\)/g)].some(m => sameName(m[1].replace(/\*\*/g, ''), ptDisc));
+}
+
 function availableSlugs(char: CharacterState, data: GameData): Set<string> {
   const slugs = new Set(char.unlockedDisciplines);
   const ptDisc = ptDisciplineName(char, data);
@@ -159,8 +171,10 @@ function stranded(data: GameData, held: Set<string>, powers: Set<string>, discs:
     .map(pw => pw.name);
 }
 
+/* A pair whose item has its own "and" ("Daimonion and its Powers") takes the comma so it reads as two */
 function list(names: string[]): string {
-  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+  if (names.length < 2 || (names.length === 2 && !names.some(n => n.includes(' and ')))) return names.join(' and ');
+  return `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
 }
 
 /* Why a refund would leave the sheet in a state XP could never have bought, or null if it's safe. */
@@ -297,38 +311,51 @@ export function rebasedXP(char: CharacterState): number {
   return startingXPPool(char) - char.merits.reduce((sum, m) => sum + parseXPValue(m.xpCost), 0);
 }
 
-/* After an Age Bracket re-base, drops the free picks its BP can't hold, latest first, and
-   names them so the change always lands. Merits go before Flaws since dropping one frees XP. */
-export function fitToBracket(char: CharacterState, data: GameData | null): { patch: Partial<CharacterState>; notice: string | null } {
-  const dropped: string[] = [];
+/* What a re-base dropped and why, for the toast: a Power or Ritual names whatever it needed */
+export type FitDrop =
+  | { name: string; kind: 'power' | 'merit' | 'flaw'; reason: 'bp' | 'xp' }
+  | { name: string; kind: 'power'; reason: 'prereq'; needs: string };
+
+/* After an Age Bracket re-base in creation, drops the free picks its BP can't hold, latest first,
+   so the change always lands. Merits go before Flaws since dropping one frees XP. */
+export function fitToBracket(char: CharacterState, data: GameData | null): { patch: Partial<CharacterState>; drops: FitDrop[] } {
+  const drops: FitDrop[] = [];
   let knownPowers = char.knownPowers;
   let knownProjectPowers = char.knownProjectPowers;
   if (data) {
     const discBP = char.playbook === 'Ghoul' && char.bp === 0 ? 1 : char.bp;
-    const lost = new Set<string>();
+    const ptDisc = ptDisciplineName(char, data);
+    const lost = new Map<string, string | null>();
     for (const disc of data.disciplines) {
       const gated = isHumanityGated(disc.slug);
+      let bonus = ptDisc && sameName(ptDisc, disc.name) && ptOverlapsPlaybook(char, data, ptDisc) ? 1 : 0;
       const levels = new Set<number>();
+      let kept = 0;
       for (const name of char.knownPowers) {
         const pw = disc.powers.find(x => x.name === name);
         if (!pw) continue;
-        /* One free Power per reachable level, as creation picks them */
-        if ((!gated && pw.level > discBP) || levels.has(pw.level) || levels.size >= discBP) lost.add(name);
-        else levels.add(pw.level);
+        if (!gated && pw.level > discBP) lost.set(name, null);
+        else if (!levels.has(pw.level) && kept < discBP) { levels.add(pw.level); kept++; }
+        else if (bonus) bonus--;
+        else lost.set(name, null);
       }
     }
     const held = new Set(char.knownPowers.filter(n => !lost.has(n)));
     const discs = availableSlugs(char, data);
-    for (const queue = [...lost]; queue.length;) {
+    for (const queue = [...lost.keys()]; queue.length;) {
       const gone = queue.pop()!;
       for (const name of stranded(data, held, new Set([...held].map(prereqKey)), discs, { type: 'power', name: gone })) {
         held.delete(name);
-        lost.add(name);
+        lost.set(name, gone);
         queue.push(name);
       }
     }
     knownPowers = char.knownPowers.filter(n => held.has(n));
-    dropped.push(...char.knownPowers.filter(n => lost.has(n)));
+    for (const name of char.knownPowers) {
+      if (!lost.has(name)) continue;
+      const needs = lost.get(name);
+      drops.push(needs ? { name, kind: 'power', reason: 'prereq', needs } : { name, kind: 'power', reason: 'bp' });
+    }
 
     const lostPP = new Set<string>();
     for (const disc of data.disciplines) {
@@ -343,23 +370,24 @@ export function fitToBracket(char: CharacterState, data: GameData | null): { pat
       }
     }
     knownProjectPowers = char.knownProjectPowers.filter(n => !lostPP.has(n));
-    dropped.push(...char.knownProjectPowers.filter(n => lostPP.has(n)));
+    for (const name of char.knownProjectPowers) if (lostPP.has(name)) drops.push({ name, kind: 'power', reason: 'bp' });
   }
 
   const merits = [...char.merits];
   const flaws = [...char.flaws];
   const mfCap = 2 + Math.max(1, char.bp);
-  while (merits.length + flaws.length > mfCap) dropped.push((merits.length ? merits.pop()! : flaws.pop()!).name);
+  while (merits.length + flaws.length > mfCap) {
+    drops.push(merits.length
+      ? { name: merits.pop()!.name, kind: 'merit', reason: 'bp' }
+      : { name: flaws.pop()!.name, kind: 'flaw', reason: 'bp' });
+  }
   let xp = rebasedXP({ ...char, merits, flaws });
   while (xp < 0 && merits.length) {
-    dropped.push(merits.pop()!.name);
+    drops.push({ name: merits.pop()!.name, kind: 'merit', reason: 'xp' });
     xp = rebasedXP({ ...char, merits, flaws });
   }
 
-  return {
-    patch: { knownPowers, knownProjectPowers, merits, flaws, xp },
-    notice: dropped.length ? `BP ${char.bp} can't hold ${list(dropped)}, so ${dropped.length > 1 ? 'they were' : 'it was'} dropped.` : null,
-  };
+  return { patch: { knownPowers, knownProjectPowers, merits, flaws, xp }, drops };
 }
 
 /* Edit-mode Remove needs the Discipline emptied first, queued Powers included, so nothing strands. */
@@ -383,10 +411,354 @@ export function removeDiscipline(slug: string): string | null {
   return null;
 }
 
-/* An Archetype pick rewrites every stat; a Playbook change also resets every Discipline and Power */
+/* An Archetype pick rewrites every stat, so stat buys go with it; wipedByPlaybookChange adds Discipline buys */
 export const isStatBuy = (p: Purchase) => p.type === 'stat';
 export const wipedByPlaybookChange = (p: Purchase) =>
   p.type === 'stat' || p.type === 'discipline-access' || p.type === 'discipline-power';
+
+export const SEMIMORTAL_PLAYBOOKS = new Set(['Ghoul', 'Thin-Blood']);
+
+/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool (less held
+   Merit costs), which undoes every buy since its XP goes back in */
+export function ageBracketPatch(
+  char: CharacterState,
+  bracket: { name: string; startingBloodPotency: number; startingHumanity: string },
+): Partial<CharacterState> {
+  const h = bracket.startingHumanity.split(/[^0-9]+/).map(Number).filter(n => !isNaN(n));
+  const bp = bracket.startingBloodPotency;
+  const undone = { ...char, ...undoAllPurchases(char), bp };
+  return {
+    ...undoAllPurchases(char),
+    ageBracket: bracket.name,
+    bp,
+    xp: rebasedXP(undone),
+    humanity: h.length > 0 ? Math.max(...h) : 7,
+  };
+}
+
+/* Osirians never Embrace, so only an existing vampire can walk away from a bloodline into the order */
+export const isOsirianSidegrade = (from: string, to: string) =>
+  to === 'Osirian' && !!from && !FORMER_PLAYBOOK_EXCLUDED.has(from);
+
+/* Strips Disciplines along with their Powers, Project Powers, and any buys or queued buys for them */
+function withoutDisciplines(char: CharacterState, slugs: Set<string>, data: GameData): Partial<CharacterState> {
+  const keptPowers = new Set(data.disciplines
+    .filter(d => !slugs.has(d.slug) && char.unlockedDisciplines.includes(d.slug))
+    .flatMap(d => d.powers.map(p => p.name)));
+  const gone = data.disciplines.filter(d => slugs.has(d.slug));
+  const powers = new Set(gone.flatMap(d => d.powers.map(p => p.name)).filter(n => !keptPowers.has(n)));
+  const pps = new Set(gone.flatMap(d => (d.projectPowers ?? []).map(p => p.name)));
+  const lost = (x: Purchase | PendingUpgrade) =>
+    (x.type === 'discipline-access' && slugs.has(x.slug ?? ''))
+    || (x.type === 'discipline-power' && powers.has(x.powerName ?? ''));
+  return {
+    unlockedDisciplines: char.unlockedDisciplines.filter(s => !slugs.has(s)),
+    startingDisciplines: char.startingDisciplines.filter(s => !slugs.has(s)),
+    knownPowers: char.knownPowers.filter(n => !powers.has(n)),
+    knownProjectPowers: char.knownProjectPowers.filter(n => !pps.has(n)),
+    purchases: char.purchases.filter(p => !lost(p)),
+    pendingUpgrades: char.pendingUpgrades.filter(u => !lost(u)),
+  };
+}
+
+/* XP back from every ledger buy or queued buy `next` no longer holds; a taken-back gain is negative */
+function ledgerReturn(char: CharacterState, next: CharacterState): number {
+  return char.purchases.filter(p => !next.purchases.includes(p)).reduce((sum, p) => sum + p.xpCost, 0)
+    + char.pendingUpgrades.filter(u => !next.pendingUpgrades.includes(u)).reduce((sum, u) => sum + u.xpCost, 0);
+}
+
+const clampXP = (xp: number) => Math.min(XP_CAP, Math.max(0, xp));
+
+/* The Predator Type Discipline's free picks survive a switch as far as BP and the new Playbook's
+   overlap bonus hold them, latest dropped first, like fitToBracket; bought and queued ones stay unless stranded */
+function ptPicksKept(char: CharacterState, to: string, ptDisc: Discipline | undefined, unlocked: string[], data: GameData | null) {
+  if (!ptDisc || !data) return { powers: new Set<string>(), projectPowers: new Set<string>(), queued: new Set<string>() };
+  const onDisc = (name: string) => ptDisc.powers.find(pw => pw.name === name);
+  const bought = new Set(char.purchases.flatMap(p => p.type === 'discipline-power' ? [p.powerName] : []));
+  const queued = char.pendingUpgrades.flatMap(u => u.type === 'discipline-power' && u.powerName && onDisc(u.powerName) ? [u.powerName] : []);
+  let bonus = ptOverlapsPlaybook({ ...char, playbook: to }, data, ptDisc.name) ? 1 : 0;
+  const keep = new Set(queued);
+  const levels = new Set<number>();
+  const dropped: string[] = [];
+  for (const name of char.knownPowers) {
+    const pw = onDisc(name);
+    if (!pw) continue;
+    if (bought.has(name)) keep.add(name);
+    else if (!levels.has(pw.level) && levels.size < char.bp) { levels.add(pw.level); keep.add(name); }
+    else if (bonus) { bonus--; keep.add(name); }
+    else dropped.push(name);
+  }
+  const discs = new Set(unlocked);
+  while (dropped.length) {
+    const gone = dropped.pop()!;
+    for (const name of stranded(data, keep, new Set([...keep].map(prereqKey)), discs, { type: 'power', name: gone })) {
+      keep.delete(name);
+      dropped.push(name);
+    }
+  }
+  const powers = new Set(char.knownPowers.filter(n => keep.has(n)));
+  const pps = new Set((ptDisc.projectPowers ?? []).map(pp => pp.name));
+  return {
+    powers,
+    projectPowers: new Set(char.knownProjectPowers.filter(n => pps.has(n))
+      .slice(0, powers.size ? projectPowerBudget(ptDisc, [...powers], char.bp) : 0)),
+    queued: new Set(queued.filter(n => keep.has(n))),
+  };
+}
+
+export interface PlaybookSwitch {
+  patch: Partial<CharacterState>;
+  /* Confirm text naming everything lost; null when nothing is */
+  notice: string | null;
+  sidegrade: boolean;
+}
+
+/* The whole Playbook switch: a side-grade into Osirian keeps every pick, anything else re-creates
+   the Playbook-bound parts. Merits and Flaws stay unless the new Playbook makes them illegal. */
+export function playbookSwitchPatch(char: CharacterState, to: string, data: GameData | null): PlaybookSwitch {
+  const sidegrade = isOsirianSidegrade(char.playbook, to);
+  const lost: string[] = [];
+  let next: CharacterState;
+  let rivalName = '';
+
+  if (sidegrade) {
+    next = {
+      ...char,
+      playbook: 'Osirian',
+      formerPlaybook: char.playbook,
+      osirianSidegrade: true,
+      baneChoice: 'standard',
+      xpTriggers: [],
+      ghoulPatron: null,
+      folkloricBanes: char.folkloricBanes.filter(b => !b.fromPlaybookBane),
+      purchases: char.purchases.filter(p => p.type !== 'clan-bane'),
+    };
+    const rival = HUMANITY_RIVAL.Osirian;
+    if (data && char.unlockedDisciplines.includes(rival)) {
+      const stripped = { ...next, ...withoutDisciplines(next, new Set([rival]), data) };
+      const queued = next.pendingUpgrades.filter(u => !stripped.pendingUpgrades.includes(u));
+      next = stripped;
+      rivalName = disciplineName(rival, data);
+      lost.push(`${rivalName} and its Powers`);
+      if (queued.length) lost.push(`queued upgrades (${list(queued.map(u => purchaseLabel(u, data)))})`);
+    }
+    const withBardo = (slugs: string[]) => slugs.includes('bardo') ? slugs : ['bardo', ...slugs];
+    /* An empty snapshot would re-run the XP step's re-base and fold the kept Merit and Flaw rows away */
+    next = {
+      ...next,
+      unlockedDisciplines: withBardo(next.unlockedDisciplines),
+      startingDisciplines: withBardo(next.startingDisciplines.length ? next.startingDisciplines : next.unlockedDisciplines),
+    };
+  } else {
+    /* Archetypes and Playbook Discipline picks belong to the Playbook; a Custom spread and the Predator
+       Type (with its Discipline picks, as far as they fit) don't (a Ghoul has no Predator Type) */
+    const keepStats = char.archetypeName === 'Custom';
+    const oldPT = char.playbook === 'Ghoul' ? '' : char.predatorType;
+    const predatorType = to === 'Ghoul' ? '' : oldPT;
+    const pt = data?.predatorTypes.find(p => p.name === predatorType) ?? null;
+    const newPb = data?.playbooks.find(p => p.name === to) ?? null;
+    const granted = computeGrantedDisciplineSlugs(newPb, pt, data);
+    const ptDisc = pt ? data?.disciplines.find(d => sameName(d.name, pt.discipline)) : undefined;
+    const keepPtDisc = !!ptDisc && !granted.has(ptDisc.slug) && char.unlockedDisciplines.includes(ptDisc.slug);
+    const unlocked = [...granted, ...(keepPtDisc ? [ptDisc!.slug] : [])];
+    const { powers: keptPowers, projectPowers: keptPP, queued: keptQueued } =
+      ptPicksKept(char, to, ptDisc && unlocked.includes(ptDisc.slug) ? ptDisc : undefined, unlocked, data);
+    const banes = to === 'Baali' ? baaliGrantedBaneEntries(data) : [];
+    next = {
+      ...char,
+      playbook: to,
+      formerPlaybook: '',
+      osirianSidegrade: false,
+      ...(keepStats ? {} : { archetypeName: '', stats: { ...BLANK_CHARACTER.stats } }),
+      predatorType,
+      unlockedDisciplines: unlocked,
+      startingDisciplines: [],
+      knownPowers: char.knownPowers.filter(n => keptPowers.has(n)),
+      knownProjectPowers: char.knownProjectPowers.filter(n => keptPP.has(n)),
+      purchases: char.purchases.filter(p => !(p.type === 'clan-bane'
+        || (p.type === 'stat' && !keepStats)
+        || (p.type === 'discipline-access' && (!unlocked.includes(p.slug) || granted.has(p.slug)))
+        || (p.type === 'discipline-power' && !keptPowers.has(p.powerName)))),
+      pendingUpgrades: char.pendingUpgrades.filter(u => u.type === 'bp' || keptQueued.has(u.powerName ?? '')),
+      xpTriggers: [],
+      baneChoice: 'standard',
+      ghoulPatron: to === 'Ghoul' ? char.ghoulPatron : null,
+      folkloricBanes: [...char.folkloricBanes.filter(b => !b.fromPlaybookBane), ...banes],
+    };
+    if (!keepStats && (char.archetypeName || STAT_NAMES.some(s => char.stats[s] !== 0))) lost.push('stats');
+    if (oldPT && !predatorType) lost.push('Predator Type');
+    const goneDiscs = char.unlockedDisciplines.filter(s => !unlocked.includes(s));
+    if (goneDiscs.length) lost.push(`Disciplines (${list(goneDiscs.map(s => disciplineName(s, data)))})`);
+    if (char.knownPowers.some(n => !keptPowers.has(n))) lost.push('Powers');
+    if (char.knownProjectPowers.some(n => !keptPP.has(n))) lost.push('Project Powers');
+    const queued = char.pendingUpgrades.filter(u => !next.pendingUpgrades.includes(u));
+    if (queued.length) lost.push(`queued upgrades (${list(queued.map(u => purchaseLabel(u, data)))})`);
+  }
+  const variant = data?.optionalExtras?.clanBaneVariants.find(v => v.clan === char.playbook)?.baneName;
+  if (char.baneChoice === 'variant') lost.push(variant ? `${variant} Bane Variant` : 'Clan Bane Variant');
+  if (char.baneChoice === 'both') lost.push(`Both Clan Banes choice${variant ? ` (with ${variant})` : ''}`);
+  if (char.folkloricBanes.some(b => b.fromPlaybookBane)) lost.push(`${char.playbook} Banes`);
+  if (char.xpTriggers.some(Boolean)) lost.push('checked XP triggers');
+  if (char.ghoulPatron && !next.ghoulPatron) lost.push('Ghoul patron');
+
+  const semimortal = data?.ageBrackets.find(b => b.name === 'Semimortal');
+  const entering = !sidegrade && SEMIMORTAL_PLAYBOOKS.has(to) && !!semimortal;
+  const leaving = !sidegrade && !SEMIMORTAL_PLAYBOOKS.has(to) && char.ageBracket === 'Semimortal';
+
+  /* Only what the new Playbook changes is judged, so Discipline picks still being remade can't
+     cost an entry; one already illegal before the switch isn't its doing. */
+  const dropped: string[] = [];
+  const probeBp = entering ? semimortal!.startingBloodPotency : char.bp;
+  const breaks = (kind: 'merit' | 'flaw', e: { name: string; selection?: string }, probe: CharacterState) =>
+    extraAllowed(kind, e, char, data) && !extraAllowed(kind, e, probe, data);
+  /* A Bane the new Playbook grants replaces the same one taken by hand */
+  const clashing = next.folkloricBanes.filter(b => !b.fromPlaybookBane
+    && next.folkloricBanes.some(g => g.fromPlaybookBane && g.baneName === b.baneName));
+  dropped.push(...clashing.map(b => b.baneName));
+  let { merits, flaws } = next;
+  for (let changed = true; changed;) {
+    const probe = {
+      ...char, playbook: next.playbook, predatorType: next.predatorType, baneChoice: next.baneChoice,
+      bp: probeBp, merits, flaws, folkloricBanes: next.folkloricBanes,
+    };
+    const m = merits.filter(e => !breaks('merit', e, probe));
+    const f = flaws.filter(e => !breaks('flaw', e, probe));
+    dropped.push(...merits.filter(e => !m.includes(e)).map(e => e.name), ...flaws.filter(e => !f.includes(e)).map(e => e.name));
+    changed = m.length !== merits.length || f.length !== flaws.length;
+    merits = m;
+    flaws = f;
+  }
+  const goneMerits = next.merits.filter(e => !merits.includes(e));
+  const goneFlaws = new Set(next.flaws.filter(e => !flaws.includes(e)).map(e => e.name));
+  const goneBanes = new Set(clashing.map(b => b.baneName));
+  next = {
+    ...next,
+    merits,
+    flaws,
+    folkloricBanes: next.folkloricBanes.filter(b => b.fromPlaybookBane || !goneBanes.has(b.baneName)),
+    purchases: next.purchases.filter(p => !(
+      (p.type === 'merit' && goneMerits.some(e => e.name === p.name))
+      || (p.type === 'flaw' && goneFlaws.has(p.name))
+      || (p.type === 'bane' && goneBanes.has(p.name)))),
+  };
+
+  /* Ledgered gains and spends settle through ledgerReturn; the rest came from the creation
+     pool, so Merits refund their cost and Flaw, Bane, and Clan Bane XP leaves with the pool */
+  const ledgered = new Set(char.purchases.flatMap(p =>
+    p.type === 'merit' || p.type === 'flaw' || p.type === 'bane' ? [`${p.type}:${p.name}`] : []));
+  const clanBuy = char.purchases.find(p => p.type === 'clan-bane');
+  const poolOf = (c: CharacterState, baneChoice: CharacterState['baneChoice']) => startingXPPool({
+    ...c,
+    bp: char.bp,
+    baneChoice,
+    flaws: c.flaws.filter(f => !ledgered.has(`flaw:${f.name}`)),
+    folkloricBanes: c.folkloricBanes.filter(b => b.fromPlaybookBane || !ledgered.has(`bane:${b.baneName}`)),
+  });
+  const meritRefund = goneMerits.filter(e => !ledgered.has(`merit:${e.name}`))
+    .reduce((sum, e) => sum + parseXPValue(e.xpCost), 0);
+  const fromChoice = clanBuy?.type === 'clan-bane' ? clanBuy.from : char.baneChoice;
+  next.xp = clampXP(char.xp + ledgerReturn(char, next) + meritRefund
+    + poolOf(next, next.baneChoice) - poolOf(char, fromChoice));
+
+  /* Entering or leaving Semimortal re-bases the pool. Kept Merits, Flaws, and Banes fold into it,
+     so their ledger rows go without being undone; every other buy is undone. */
+  const undone: string[] = [];
+  if (entering || leaving) {
+    const held = (p: Purchase) =>
+      (p.type === 'merit' && next.merits.some(e => e.name === p.name))
+      || (p.type === 'flaw' && next.flaws.some(e => e.name === p.name))
+      || (p.type === 'bane' && next.folkloricBanes.some(b => b.baneName === p.name));
+    const base = { ...next, purchases: next.purchases.filter(p => !held(p)) };
+    undone.push(...[...base.purchases, ...base.pendingUpgrades].map(p => purchaseLabel(p, data)));
+    if (entering) {
+      const rebased = { ...base, ...ageBracketPatch(base, semimortal!) };
+      const fit = fitToBracket(rebased, data);
+      next = { ...rebased, ...fit.patch };
+      dropped.push(...fit.drops.map(d => d.name));
+    } else {
+      next = {
+        ...base, ...undoAllPurchases(base),
+        ageBracket: '', bp: BLANK_CHARACTER.bp, xp: BLANK_CHARACTER.xp, humanity: BLANK_CHARACTER.humanity,
+      };
+    }
+    next.xp = clampXP(next.xp);
+  }
+  const reset = [
+    ...(next.ageBracket !== char.ageBracket ? ['Age Bracket'] : []),
+    ...(next.bp !== char.bp ? ['Blood Potency'] : []),
+    ...(next.humanity !== char.humanity ? ['Humanity'] : []),
+  ];
+
+  const sentences: string[] = [];
+  if (sidegrade) {
+    const except = rivalName ? ` except ${rivalName}` : '';
+    const kept = [
+      'Age Bracket', 'Blood Potency', 'Humanity', ...(next.xp === char.xp ? ['XP'] : []), 'stats',
+      ...(char.predatorType ? ['Predator Type'] : []),
+      ...(next.unlockedDisciplines.length ? [`Disciplines${except}`] : []),
+      ...(next.knownPowers.length ? [`Powers${rivalName ? ` except ${rivalName}'s` : ''}`] : []),
+      ...(next.merits.length ? [goneMerits.length ? 'other Merits' : 'Merits'] : []),
+      ...(next.flaws.length ? [goneFlaws.size ? 'other Flaws' : 'Flaws'] : []),
+    ];
+    sentences.push(`Becoming Osirian is a conscious departure from ${char.playbook}: you keep your ${list(kept)}.`);
+    if (lost.length) sentences.push(`It drops your ${list(lost)}.`);
+  } else {
+    if (lost.length) sentences.push(`Switching to ${to || 'no Playbook'} resets your ${list(lost)}.`);
+    if (reset.length) sentences.push(`Your ${list(reset)} reset${entering ? ' to Semimortal' : ''}.`);
+    if (undone.length) sentences.push(`XP buys undone: ${list(undone)}.`);
+  }
+  if (next.xp !== char.xp) sentences.push(`XP goes from ${char.xp} to ${next.xp}.`);
+  if (dropped.length) {
+    const as = to ? ` as ${/^[AEIOU]/.test(to) ? 'an' : 'a'} ${to}` : '';
+    sentences.push(`You can't keep ${list(dropped)}${as}, so ${dropped.length > 1 ? 'they go' : 'it goes'} too.`);
+  }
+  /* Defaults moving or XP rising costs nothing, so only a real loss, a chosen Age Bracket, or a
+     BP or Humanity set away from its default asks */
+  const ageLost = !!char.ageBracket && next.ageBracket !== char.ageBracket;
+  const moved = (k: 'bp' | 'humanity') => next[k] !== char[k] && char[k] !== BLANK_CHARACTER[k];
+  const needsAsk = sidegrade || ageLost || next.xp < char.xp || moved('bp') || moved('humanity')
+    || lost.length > 0 || undone.length > 0 || dropped.length > 0;
+
+  const patch: Partial<CharacterState> = {};
+  for (const key of Object.keys(next) as (keyof CharacterState)[]) {
+    if (JSON.stringify(next[key]) !== JSON.stringify(char[key])) (patch as Record<string, unknown>)[key] = next[key];
+  }
+  return { patch, notice: needsAsk ? sentences.join(' ') : null, sidegrade };
+}
+
+/* A new former Playbook re-opens a brand-new Osirian's 1 pick, so the old pool's
+   Disciplines leave unless they were bought with XP */
+export function formerPlaybookPatch(char: CharacterState, former: string, data: GameData | null): Partial<CharacterState> {
+  if (!data || former === char.formerPlaybook) return { formerPlaybook: former };
+  const pool = new Set(osirianFormerPool(char, data) ?? []);
+  const bought = new Set(char.purchases.flatMap(p => p.type === 'discipline-access' ? [p.slug] : []));
+  const drop = new Set(char.unlockedDisciplines.filter(s => pool.has(s) && !bought.has(s)));
+  const stripped = withoutDisciplines(char, drop, data);
+  return { ...stripped, formerPlaybook: former, xp: clampXP(char.xp + ledgerReturn(char, { ...char, ...stripped })) };
+}
+
+/* The XP step's fresh creation pool. Merit, Flaw, and Bane rows fold into it; buys still held
+   stay on the ledger and are charged against it, so a re-base never makes them free. */
+export function xpStepRebase(char: CharacterState): Pick<CharacterState, 'startingDisciplines' | 'xp' | 'purchases' | 'pendingUpgrades'> {
+  const held = (p: Purchase) => {
+    switch (p.type) {
+      case 'move': return char.advancedMoves.includes(p.move);
+      case 'stat': return Number.isFinite(char.stats[p.stat]);
+      case 'bp': return char.bp > 0;
+      case 'discipline-access': return char.unlockedDisciplines.includes(p.slug);
+      case 'discipline-power': return char.knownPowers.includes(p.powerName);
+      default: return false;
+    }
+  };
+  const purchases = char.purchases.filter(held);
+  const charged = [...purchases, ...char.pendingUpgrades].reduce((sum, p) => sum + p.xpCost, 0);
+  return {
+    startingDisciplines: [...char.unlockedDisciplines],
+    purchases,
+    pendingUpgrades: char.pendingUpgrades,
+    xp: clampXP(rebasedXP(char) - charged),
+  };
+}
 
 /* XP a refund would burn against the 10 XP hard cap */
 export function refundOverflow(xp: number, cost: number): number {

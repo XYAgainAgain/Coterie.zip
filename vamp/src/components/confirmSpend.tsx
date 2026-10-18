@@ -22,14 +22,19 @@ export function confirmSpend(cost: number, action: ComponentChildren, deferred =
 }
 
 /* The 10 XP cap still applies, so warn before a refund or a gain throws part of itself away. */
-async function confirmUnderCap(amount: number, gives: string, title: string, confirmLabel: string): Promise<boolean> {
-  const lost = refundOverflow(character.value.xp, amount);
-  if (lost === 0) return true;
+function confirmCapped(
+  amount: number, kept: number, gives: string, title: string, confirmLabel: string, cancelLabel = 'Cancel',
+): Promise<boolean> {
+  if (kept >= amount) return Promise.resolve(true);
   return vampConfirm(
-    `You can hold 10 XP at most, so ${gives} ${amount - lost} of its ${amount} XP.`,
-    { title, confirmLabel, cancelLabel: 'Cancel' },
+    `You can only have a maximum of 10 XP, so ${gives} ${kept} of its ${amount} XP.`,
+    { title, confirmLabel, cancelLabel },
   );
 }
 
-export const confirmRefund = (cost: number) => confirmUnderCap(cost, 'this refund only gives back', 'Refund', 'Refund Anyway');
-export const confirmGain = (gain: number) => confirmUnderCap(gain, 'this only gives you', 'Gain XP', 'Take It Anyway');
+const keptUnderCap = (amount: number) => amount - refundOverflow(character.value.xp, amount);
+
+export const confirmRefund = (cost: number) => confirmCapped(cost, keptUnderCap(cost), 'this refund only gives back', 'Refund', 'Refund Anyway');
+export const confirmGain = (gain: number) => confirmCapped(gain, keptUnderCap(gain), 'this only gives you', 'Gain XP', 'Bane Me, Baby', 'Back Out');
+/* Creation gains land in the starting pool, which caps itself at 10 */
+export const confirmPoolGain = (gain: number, landed: number) => confirmCapped(gain, landed, 'this only gives you', 'Gain XP', 'Bane Me, Baby', 'Back Out');

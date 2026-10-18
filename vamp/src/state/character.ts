@@ -132,6 +132,10 @@ export interface CharacterState {
   folkloricBanes: { baneName: string; xpGain: string; fromPlaybookBane: boolean }[];
   baneChoice: 'standard' | 'variant' | 'both';
   ghoulPatron: GhoulPatron | null;
+  /* An Osirian's past bloodline. A side-grade (osirianSidegrade) set it and kept that
+     bloodline's Disciplines; a brand-new Osirian picks it to choose 1 Discipline from. */
+  formerPlaybook: string;
+  osirianSidegrade: boolean;
   /* Per-character recolor of a base theme; null = use the device theme. See themes/customTheme.ts. */
   customTheme: CustomTheme | null;
   creationComplete: boolean;
@@ -247,6 +251,8 @@ export const BLANK_CHARACTER: CharacterState = {
   folkloricBanes: [],
   baneChoice: 'standard',
   ghoulPatron: null,
+  formerPlaybook: '',
+  osirianSidegrade: false,
   customTheme: null,
   creationComplete: false,
   creationStep: 'name',
