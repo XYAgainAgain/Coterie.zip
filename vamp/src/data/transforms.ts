@@ -86,7 +86,7 @@ export function parsePrerequisites(body: string): Prerequisite[] {
   return prereqs;
 }
 
-/* Name match used for prerequisites: case-insensitive, a leading The/A/An ignored */
+/* Case-insensitive, a leading The/A/An ignored */
 export const prereqKey = (name: string) => name.trim().replace(/^(?:the|an?)\s+/i, '').toLowerCase();
 
 export const prereqMet = (p: Prerequisite, has: (o: PrereqOption) => boolean) =>
@@ -103,7 +103,7 @@ const BARE_LINK_RE = /\]\(([\w-]+)\.md(#[\w-]*)?\)/g;
 const IMG_PATH_RE = /\(\.\.\/assets\//g;
 const ATTR_LIST_RE = /\{\s*\.[a-zA-Z0-9_-]+(?:\s+\.[a-zA-Z0-9_-]+)*\s*\}/g;
 
-/* Bare-filename links lack a section prefix; map known slugs to their section */
+/* Bare-filename links lack a section prefix */
 const SLUG_TO_SECTION: Record<string, string> = {
   'optional-extras': 'your-kindred',
   'creating-your-character': 'your-kindred',
@@ -189,7 +189,6 @@ const SHORTHANDS: Record<string, string> = {
 
 const TOKEN_RE = /([+\-−])?\{\{(.+?)\}\}/g;
 
-/* Resolve a bare code to a number from the context */
 function resolveCode(code: string, ctx: SnippetContext): number {
   switch (code) {
     case 'blood': return ctx.blood;
@@ -206,15 +205,12 @@ function resolveCode(code: string, ctx: SnippetContext): number {
   }
 }
 
-/* Evaluate an expression string (no modifiers) against character context */
 function evaluateExpr(expr: string, ctx: SnippetContext): number {
   const stripped = expr.replace(/[()]/g, '').trim();
 
-  /* Try as bare code first */
   if (/^[a-z-]+$/.test(stripped)) return resolveCode(stripped, ctx);
 
-  /* Binary arithmetic: split at the LAST operator not inside a code name.
-     The regex finds the rightmost +, -, *, / that isn't part of a hyphenated code. */
+  /* Splits at the last operator; bare codes match first, so hyphenated names survive */
   const binMatch = stripped.match(/^(.+?)([+\-*/])([^+\-*/]+)$/);
   if (binMatch) {
     const left = evaluateExpr(binMatch[1], ctx);
@@ -227,19 +223,15 @@ function evaluateExpr(expr: string, ctx: SnippetContext): number {
     }
   }
 
-  /* Plain number */
   const num = parseFloat(stripped);
   return isNaN(num) ? 0 : num;
 }
 
-/* Resolve a single {{...}} token */
 function resolveToken(raw: string, ctx: SnippetContext): string {
   let token = raw.trim();
 
-  /* Expand shorthands */
   if (SHORTHANDS[token]) token = SHORTHANDS[token];
 
-  /* Split expression from modifiers: everything before first @ or # is the expression */
   const modSplit = token.match(/^([^@#]+)(.*)$/);
   if (!modSplit) return '**?**';
 
@@ -248,7 +240,6 @@ function resolveToken(raw: string, ctx: SnippetContext): string {
 
   let value = evaluateExpr(exprPart, ctx);
 
-  /* Parse modifiers */
   let signed = false;
   for (const mod of modPart.split(/[,@#]/).filter(Boolean)) {
     const m = mod.trim();
@@ -264,7 +255,6 @@ function resolveToken(raw: string, ctx: SnippetContext): string {
   return `**${display}**`;
 }
 
-/* Replace all {{...}} tokens in snippet text with resolved values */
 export function resolveSnippetTokens(text: string, ctx: SnippetContext): string {
   return text.replace(TOKEN_RE, (_match, sign: string | undefined, inner: string) => {
     const resolved = resolveToken(inner, ctx);
@@ -298,6 +288,7 @@ function fixBoldPipes(md: string): string {
   );
 }
 
+/* No sanitizing: pass only game text here; user-authored text goes through renderUserMarkdown */
 export function renderGameMarkdown(raw: string): string {
   const cached = mdCache.get(raw);
   if (cached) return cached;
@@ -314,14 +305,12 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/* User-authored renderer: marked passes raw HTML through untouched, so escape
-   it to block stored XSS (e.g. <img onerror>). Link allowlist shared above. */
+/* marked passes raw HTML through, so escape it to block stored XSS */
 const userRenderer = new marked.Renderer();
 userRenderer.link = renderer.link;
 userRenderer.html = ({ text }: { text: string }) => escapeHtml(text);
 
-/* For user-authored text (notebook notes, etc.). No admonition injection and
-   no caching: user text mutates per keystroke, game text never does. */
+/* Uncached: user text changes per keystroke */
 export function renderUserMarkdown(raw: string): string {
   return marked.parse(raw, { async: false, breaks: true, renderer: userRenderer }) as string;
 }

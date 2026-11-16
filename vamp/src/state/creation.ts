@@ -64,7 +64,7 @@ export const namePromptAnswered = signal(false);
 const PREDATOR_SKIP_AGE = new Set(['Fledgling']);
 const PREDATOR_SKIP_PLAYBOOK = new Set(['Devorari', 'Ghoul']);
 
-/* Ghouls/Thin-Bloods locked to auto-Semimortal; Ghouls don't get Pred Type, guide skips both. */
+/* Ghouls and Thin-Bloods are locked to Semimortal; Ghouls get no Predator Type */
 export function stepIrrelevant(step: CreationStep): boolean {
   const pb = character.value.playbook;
   if (step === 'age') return pb === 'Ghoul' || pb === 'Thin-Blood';
@@ -76,7 +76,7 @@ function predatorSkippable(ageBracket: string, playbook: string): boolean {
   return PREDATOR_SKIP_AGE.has(ageBracket) || PREDATOR_SKIP_PLAYBOOK.has(playbook);
 }
 
-/* Minimum user picks required (excluding auto-granted Disciplines) */
+/* Auto-granted Disciplines excluded */
 function minUserPicks(playbook: string): number {
   if (playbook === 'Thin-Blood') return 0;
   /* Osirian side-grades keep their old Disciplines; a brand-new one's pick is checked against its pool */
@@ -103,8 +103,7 @@ function disciplineStepDone(c: CharacterState): boolean {
   return userPicks >= required;
 }
 
-/* The XP step snapshots starting Disciplines and re-bases XP only once every creation pick is in,
-   so a granted Discipline or a first pick can't be frozen in alone */
+/* Only once every creation pick is in, so a granted Discipline or first pick can't freeze in alone */
 export function xpStepSnapshotDue(c: CharacterState): boolean {
   return c.startingDisciplines.length === 0 && c.unlockedDisciplines.length > 0 && disciplineStepDone(c);
 }
@@ -167,7 +166,6 @@ export function exitCreationMode() {
   creationMode.value = false;
 }
 
-/* Returns warning text if current step is incomplete, or null if clear to proceed */
 export function currentStepWarning(): string | null {
   const step = creationStep.value;
   if (stepComplete.value[step]) return null;

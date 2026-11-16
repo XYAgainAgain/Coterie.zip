@@ -6,8 +6,7 @@ import { theme } from '../state/theme';
 import { stDashboardActive } from '../state/stState';
 import { applyCustomTheme, clearCustomTheme } from './customTheme';
 
-/* The eye is on the custom position for your own open sheet (the localStorage device theme
-   only ever holds one of the three real themes). Read from the character, so it persists. */
+/* Read from the character, since the localStorage device theme holds only the three real themes */
 export const customThemeActive = computed(() => {
   const ct = character.value.customTheme;
   return !!ct && ct.active !== false && !!activeCharacterId.value && !viewingOtherSheet.value;
@@ -17,9 +16,6 @@ export function setCustomThemeActive(on: boolean): void {
   patchCustomTheme({ active: on });
 }
 
-/* Ties character.customTheme to the DOM. Runs on every mutation, so apply/clear guard their
-   own DOM writes (see customTheme.ts). */
-
 let started = false;
 
 export function initCustomThemeLifecycle(): void {
@@ -27,8 +23,7 @@ export function initCustomThemeLifecycle(): void {
   started = true;
 
   effect(() => {
-    /* The /st route owns its own palette (StDashboard applies stState.theme), so stay out of
-       its way — otherwise a blank character would clear the ST theme out from under it. */
+    /* StDashboard applies the /st palette; a blank character here would clear it */
     if (stDashboardActive.value) return;
     const ct = character.value.customTheme;
     /* A viewed sheet shows the owner's palette whenever the owner has it on */

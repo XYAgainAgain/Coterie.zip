@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { useSignal, useSignalEffect } from '@preact/signals';
-import { onActivateKey } from './MovesPanel';
+import { onActivateKey } from '../../utils/onActivateKey';
 import { rulesOpenSection, rulesPulse } from '../../state/panel';
 import { getCachedRules, getRulesPending, prefetchRules } from '../../utils/rulesCache';
 
-/* Module-scoped so it survives RulesPanel remounts; a per-component ref would reset
-   on every tab switch and re-fire the flash without a fresh pill click. */
+/* Module-scoped: a per-component ref resets on every tab switch and re-fires the flash */
 let lastRulesPulse = 0;
 
 export function RulesPanel() {
@@ -15,7 +14,6 @@ export function RulesPanel() {
 
   function load() {
     failed.value = false;
-    /* If prefetch failed or hasn't run, retry */
     let p = getRulesPending();
     if (!p) { prefetchRules(); p = getRulesPending(); }
     if (!p) { rules.value = getCachedRules(); failed.value = !rules.value; return; }
@@ -32,8 +30,7 @@ export function RulesPanel() {
     return () => { live.current = false; };
   }, []);
 
-  /* Fired by the Coterie "More Info" pill: once the deep-linked section is rendered open,
-     double-pulse its second paragraph. Nonce guard so a manual section toggle never re-pulses. */
+  /* The Coterie "More Info" pill's pulse; the nonce keeps a manual section toggle from re-pulsing */
   useSignalEffect(() => {
     const nonce = rulesPulse.value;
     const open = rulesOpenSection.value;

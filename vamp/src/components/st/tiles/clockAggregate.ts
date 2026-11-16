@@ -1,6 +1,4 @@
-/* Pure aggregation for the All-Clocks tile: filter the roster to consented members that
-   actually have clocks. The shared Masquerade Clock lives only on the rail now, so this
-   tile is personal clocks only. Kept Firebase-free so the extraction is unit-testable. */
+/* Personal clocks only (the Masquerade Clock lives on the rail); Firebase-free so it's unit-testable */
 import type { Clock } from '../../../state/character';
 
 export interface ClocksRosterEntry {

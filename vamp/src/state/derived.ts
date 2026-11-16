@@ -17,7 +17,7 @@ export const currentPlaybook = computed<Playbook | null>(() => {
   return data.playbooks.find(p => p.name === character.value.playbook) ?? null;
 });
 
-/* Ghouls have no Predator Type, so a stale one on a Ghoul sheet never grants anything */
+/* Ghouls have no Predator Type, so a stale one grants nothing */
 export const currentPredatorType = computed<PredatorType | null>(() => {
   const data = gameData.value;
   if (!data || character.value.playbook === 'Ghoul') return null;
@@ -36,29 +36,26 @@ export const huntingStat = computed<StatName | null>(() => {
   return parseHuntingStat(pt.huntingStat);
 });
 
-/* A brand-new Osirian's chosen former Playbook, null while unchosen; undefined for anyone
-   else, side-grades included, since their kept Disciplines need no pick */
+/* null while unchosen; undefined for anyone else, side-grades included */
 export function brandNewOsirianFormer(char: CharacterState, data: GameData | null): Playbook | null | undefined {
   if (char.playbook !== 'Osirian' || char.osirianSidegrade) return undefined;
   if (FORMER_PLAYBOOK_EXCLUDED.has(char.formerPlaybook)) return null;
   return data?.playbooks.find(p => p.name === char.formerPlaybook) ?? null;
 }
 
-/* The pool a brand-new Osirian picks its 1 Discipline from, or undefined when there's none */
 export function osirianFormerPool(char: CharacterState, data: GameData | null): string[] | undefined {
   const former = brandNewOsirianFormer(char, data);
   return former && data ? formerDisciplinePool(former, data.disciplines.map(d => d.slug)) : undefined;
 }
 
-/* Disciplines an Osirian's past bloodline adds to its options when judging Predator Type overlap:
-   a side-grade's whole old option list, a brand-new Osirian's former pool */
+/* For Predator Type overlap: a side-grade's whole old option list, or a brand-new Osirian's former pool */
 export function osirianOverlapPool(char: CharacterState, data: GameData | null): string[] | undefined {
   if (!char.osirianSidegrade || char.playbook !== 'Osirian') return osirianFormerPool(char, data);
   const former = data?.playbooks.find(p => p.name === char.formerPlaybook);
   return former ? getDisciplineConfig(former, data!.disciplines.map(d => d.slug)).options.map(o => o.slug) : undefined;
 }
 
-/* Disciplines auto-granted by Playbook text (e.g. "granted", "exclusive access") */
+/* From Playbook text ("granted", "exclusive access") */
 export const grantedDisciplineSlugs = computed<Set<string>>(() =>
   computeGrantedDisciplineSlugs(currentPlaybook.value, currentPredatorType.value, gameData.value,
     osirianOverlapPool(character.value, gameData.value)),
@@ -73,7 +70,6 @@ export function computeGrantedDisciplineSlugs(
   const slugify = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
   const raw = pb.disciplines;
 
-  /* Extract linked discipline names */
   const linkedNames: string[] = [];
   for (const match of raw.matchAll(/\[([^\]]+)\]\([^)]+\)/g)) {
     linkedNames.push(match[1].replace(/\*\*/g, ''));
@@ -85,7 +81,7 @@ export function computeGrantedDisciplineSlugs(
     granted.add(slugify(linkedNames[0]));
   }
 
-  /* PT discipline counts as granted if it doesn't overlap with Playbook options */
+  /* The PT Discipline counts as granted unless it overlaps the Playbook options */
   if (pt && pb.name !== 'Ghoul') {
     const ptDisc = data.disciplines.find(
       d => d.name.toLowerCase() === pt.discipline.toLowerCase()
@@ -104,8 +100,7 @@ export function computeGrantedDisciplineSlugs(
   return granted;
 }
 
-/* A Discipline the old PT auto-granted leaves with it (Powers included) unless the new PT or
-   the Playbook still grants it; a Discipline the player picked is never touched. */
+/* An old PT grant leaves (Powers included) unless still granted; player picks are never touched */
 export function predatorTypeChangePatch(newPtName: string): Partial<CharacterState> {
   const patch: Partial<CharacterState> = { predatorType: newPtName };
   const data = gameData.value;
@@ -145,7 +140,7 @@ export function predatorTypeChangePatch(newPtName: string): Partial<CharacterSta
   };
 }
 
-/* All Discipline slugs listed on the Playbook text + PT Discipline = "starting" for XP cost */
+/* Playbook-listed and PT Disciplines count as "starting" for XP cost */
 export const startingDisciplineSlugs = computed<Set<string>>(() => {
   const pb = currentPlaybook.value;
   const pt = currentPredatorType.value;
@@ -155,7 +150,6 @@ export const startingDisciplineSlugs = computed<Set<string>>(() => {
   const slugify = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
   const slugs = new Set<string>();
 
-  /* Extract all linked Discipline names from Playbook text */
   const allSlugs = data.disciplines.map(d => d.slug);
   for (const match of pb.disciplines.matchAll(/\[([^\]]+)\]\([^)]+\)/g)) {
     const name = match[1].replace(/\*\*/g, '');
@@ -168,7 +162,6 @@ export const startingDisciplineSlugs = computed<Set<string>>(() => {
     for (const s of character.value.startingDisciplines) slugs.add(s);
   }
 
-  /* PT Discipline also counts as starting */
   if (pt && pb.name !== 'Ghoul') {
     const ptDisc = data.disciplines.find(
       d => d.name.toLowerCase() === pt.discipline.toLowerCase()
@@ -203,7 +196,7 @@ export function powerXPCost(level: number, disciplineSlug: string): number {
   return base;
 }
 
-/* For range values like "1–5", returns the minimum; for fixed values like "3", returns 3 */
+/* A range like "1–5" reads as its minimum */
 export function parseXPValue(str: string): number {
   const range = str.match(/(\d+)\s*[–\-]\s*(\d+)/);
   if (range) return parseInt(range[1], 10);
@@ -222,15 +215,14 @@ export function baaliGrantedBaneEntries(data: GameData | null = gameData.value):
   }));
 }
 
-/* Halved XP contribution of auto-granted Banes (entries keep their real xpGain) */
+/* Halved; entries keep their real xpGain */
 export function grantedBaneXP(banes: CharacterState['folkloricBanes']): number {
   const full = banes.filter(b => b.fromPlaybookBane)
     .reduce((sum, b) => sum + parseXPValue(b.xpGain), 0);
   return Math.floor(full / 2);
 }
 
-/* Order-independent starting-XP pool: BP grant + Flaw/Bane/Both-Bane gains, capped at 10.
-   Single source of truth for creation XP; handlers derive spendable XP as pool − already-spent. */
+/* Order-independent; handlers derive spendable creation XP as pool − already spent */
 export function startingXPPool(char: CharacterState): number {
   const bpBase = Math.max(1, char.bp) * 2;
   const flawXP = char.flaws.reduce((sum, f) => sum + parseXPValue(f.xpGain), 0);
@@ -281,17 +273,15 @@ export const statCap = computed(() => statCapFor(character.value.bp));
 
 export interface ArmorBreakdown {
   total: number;
-  vsAggravated: number; /* portion that also blunts Aggravated Harm (Stone Hide) */
+  vsAggravated: number; /* also blunts Aggravated Harm (Stone Hide) */
 }
 
-/* Non-item Armor sources, keyed by the Playbook perk that grants them. Extensible:
-   add a perk name → amount/vsAggravated function. */
+/* Non-item Armor, keyed by the Playbook perk that grants it */
 const ARMOR_PERKS: Record<string, (char: CharacterState) => { amount: number; vsAggravated: boolean }> = {
   'Stone Hide': (char) => ({ amount: Math.max(1, char.bp), vsAggravated: true }),
 };
 
-/* Derived Armor: equipped items' N-Armor plus any granting perk. Surfaced in the
-   loadout strip and as shield pips; never auto-subtracted (application stays a fiction call). */
+/* Never auto-subtracted: applying Armor stays a fiction call */
 export const totalArmor = computed<ArmorBreakdown>(() => {
   const char = character.value;
   let total = 0;
@@ -391,7 +381,6 @@ export function projectPowerBudget(disc: Discipline, knownPowers: string[], bp: 
   return bp + ritualBonus;
 }
 
-/* First Discipline whose known Project Powers would exceed that budget, or null */
 export function overBudgetProjectPowers(
   disciplines: Discipline[], knownProjectPowers: string[], knownPowers: string[], bp: number,
 ): Discipline | null {
@@ -405,9 +394,7 @@ export interface ProjectPowerWithStatus {
   lockReason: string | null;
 }
 
-/* Project Powers (Rituals/Ceremonies/etc.) gate on Discipline level only.
-   Their "Requirements" are fictional ingredients, not mechanical prereqs, so
-   parsePrerequisites is intentionally not run here. No XP-cost pending state. */
+/* Their "Requirements" are fictional ingredients, not mechanical prereqs, so parsePrerequisites doesn't run */
 export function getProjectPowerStatus(pp: ProjectPower): ProjectPowerWithStatus {
   const char = character.value;
   const discBP = effectiveDisciplineBP.value;
@@ -444,14 +431,13 @@ export const moveStatMap = computed<MoveStatEntry[]>(() => {
     Wits: [],
   };
 
-  /* Fixed single-stat Moves */
   map.Blood.push({ name: 'Dirty Your Claws' });
   map.Blood.push({ name: 'Feed' });
   map.Shadow.push({ name: 'Slip Away' });
   map.Resolve.push({ name: 'Stay Chill' });
   map.Resolve.push({ name: 'Protect the Coterie' });
 
-  /* "Use higher" Moves: placed under whichever stat the character has higher */
+  /* "Use higher" Moves go under whichever stat is higher */
   const repoStat = higherOf('Blood', 'Shadow', stats);
   const repoAlt: StatName = repoStat === 'Blood' ? 'Shadow' : 'Blood';
   map[repoStat].push({ name: 'Reposition', altStat: repoAlt });
@@ -464,7 +450,7 @@ export const moveStatMap = computed<MoveStatEntry[]>(() => {
   const ctsAlt: StatName = ctsStat === 'Wits' ? 'Blood' : 'Wits';
   map[ctsStat].push({ name: 'Catch the Scent', altStat: ctsAlt });
 
-  /* Hunt: placed under Predator Type's hunting stat, or falls to "Other" if None */
+  /* With no hunting stat, Hunt falls to "Other" */
   if (hunt) {
     map[hunt].push({ name: 'Hunt' });
   }
@@ -560,15 +546,15 @@ export const conditionalTotals = computed<ConditionalTotal[]>(() => {
   }));
 });
 
-/* hunger.md: −1 at 3 Hunger, −2 at 4+, except Hunt/Feed-type rolls. Only the player knows
-   which rolls chase blood, so feedingRoll (one-shot, cleared per stat roll) waives it. */
+/* hunger.md: −1 at 3 Hunger, −2 at 4+, except Hunt/Feed rolls; only the player knows which
+   rolls chase blood, so feedingRoll (one-shot per stat roll) waives it. */
 export const hungerPenalty = computed(() => {
   const h = character.value.hunger;
   return h >= 4 ? -2 : h >= 3 ? -1 : 0;
 });
 export const feedingRoll = signal(false);
 export function toggleFeedingRoll() { feedingRoll.value = !feedingRoll.value; }
-/* The pill hides at Hunger < 3, so an armed waiver must not linger invisibly until Hunger climbs back. */
+/* The pill hides below 3 Hunger, so an armed waiver mustn't linger invisibly */
 effect(() => { if (hungerPenalty.value === 0) feedingRoll.value = false; });
 
 /* daughter-of-cacophony.md Bane (Inner Song): Ongoing −BP (min 1) to Wits rolls; rollMove waives it on two sixes. */

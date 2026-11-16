@@ -54,8 +54,6 @@ import {
 import type { StatName } from '../data/types';
 import type { Bio, Clock } from '../state/character';
 
-// All rendered markdown comes from my own verified JSON parsers (trusted content)
-
 if (import.meta.env.DEV) {
   (window as any).__startGuide = startGuide;
   import('../state/toasts').then(m => { (window as any).__toast = m.forceToast; });
@@ -66,8 +64,7 @@ const STAT_ORDER: StatName[] = ['Blood', 'Shadow', 'Resolve', 'Demeanor', 'Wits'
 type PipState = 'empty' | 'slashed' | 'filled' | 'confirm';
 const PIP_CYCLE: PipState[] = ['empty', 'slashed', 'filled', 'confirm'];
 
-/* Field saves land on the character they were typed into: unmount and pagehide flushes
-   can run after another character has loaded. */
+/* Saves land on the character typed into: unmount and pagehide flushes can run after another loads */
 function charDebounce<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
   const inner = debounce((owner: string | null, ...args: A) => {
     if (owner === activeCharacterId.peek()) fn(...args);
@@ -85,7 +82,6 @@ function useFlushOnLeave(...pending: { flush: () => void }[]) {
   }, []);
 }
 
-/* Keyboard and screen-reader twin of click/double-click activation on non-button elements. */
 function buttonProps(onActivate: () => void, label?: string) {
   return {
     role: 'button' as const,
@@ -97,7 +93,7 @@ function buttonProps(onActivate: () => void, label?: string) {
   };
 }
 
-/* Keyboard twin of click (advance) and right-click (reverse) on interactive pips. */
+/* Keyboard twin of click (advance) and right-click (reverse) */
 function pipKeyDown(onAdvance: () => void, onReverse?: (e: Event) => void) {
   return (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAdvance(); }
@@ -105,8 +101,7 @@ function pipKeyDown(onAdvance: () => void, onReverse?: (e: Event) => void) {
   };
 }
 
-/* Harm and Humanity remount on every change (keyed on the stored values), which would drop
-   keyboard focus; the remounted row puts it back on the same pip. */
+/* Harm and Humanity remount on every change, so the remounted row restores focus to the same pip */
 let pendingPipFocus: { row: string; index: number; at: number } | null = null;
 
 function markPipFocus(row: string, index: number) {
@@ -158,7 +153,7 @@ function useDualPhase(initial: PipState[]) {
 
   function reverse(i: number, e: Event): PipState[] {
     e.preventDefault();
-    /* Empty is the floor: wrapping to the unsaved confirm state would desync the tracker. */
+    /* Empty is the floor: wrapping to the unsaved confirm state desyncs the tracker */
     if (boxes.value[i] === 'empty') return boxes.value;
     const next = [...boxes.value];
     const idx = PIP_CYCLE.indexOf(next[i]);
@@ -221,7 +216,6 @@ function ClickPipRow({ value, count, onChange, muted, droplet, label }: {
   );
 }
 
-/* Roll-action button anchored to top-right of a box (Play mode only). */
 function VitalRollButton({ label, onClick, disabled, singleLine }: {
   label: string;
   onClick: (forced?: 'advantage' | 'disadvantage') => void;
@@ -242,7 +236,6 @@ function VitalRollButton({ label, onClick, disabled, singleLine }: {
   );
 }
 
-/* Hunger level name + effect text, shown in Hunger's legend tooltip. */
 function hungerLevel(hunger: number): { name: string; text: string } {
   if (hunger === 0) return { name: 'Sated', text: 'Just fed well. No penalties.' };
   if (hunger <= 2) return { name: 'Manageable', text: 'Cravings present but controllable. No penalties.' };
@@ -326,7 +319,6 @@ function HumanityTracker({ canRoll }: { canRoll?: boolean }) {
   const char = character.value;
   const isEdit = editMode.value;
   const humanity = char.humanity;
-  /* Filled pips = Humanity; Stains = crossed pips, label shows Humanity. */
   const stains = Math.min(char.stains, 10 - humanity);
   const stainLabel = stains > 0 ? ` (${stains} Stain${stains > 1 ? 's' : ''})` : '';
   const rowRef = useRef<HTMLDivElement>(null);
@@ -417,7 +409,7 @@ function HarmTracker({ hp, canRoll }: { hp: number; canRoll?: boolean }) {
       const perRow = Math.max(1, Math.floor((avail + 3.2) / 27.2));
       const rows = Math.max(1, Math.ceil(hp / perRow));
       cols.value = Math.ceil(hp / rows);
-      compact.value = el.clientWidth < 210; // below this, collapse Quick Heal to Heal + shields to N-shield (tune in Firefox)
+      compact.value = el.clientWidth < 210; // px; collapses Quick Heal to Heal and shields to N-shield
     };
     recompute();
     if (typeof ResizeObserver === 'undefined') return;
@@ -439,7 +431,6 @@ function HarmTracker({ hp, canRoll }: { hp: number; canRoll?: boolean }) {
           label={(i, s) => `Harm box ${i + 1}: ${HARM_STATE_NAMES[s]}`}
         />
       </div>
-      {/* Button + shield-pips overlay the box (absolute), so Armor never grows its height. */}
       {(canHeal || armor.total > 0) && (
         <div class="vamp-vital-actions">
           {canHeal && (
@@ -480,12 +471,11 @@ function XPTracker() {
               type="checkbox"
               checked={char.xpTriggers[i] ?? false}
               onChange={(e) => {
-                /* Triggers fire once per session; unticking changes no state, so nothing re-renders the box */
+                /* Once per session; unticking changes no state, so nothing re-renders the box */
                 if (char.xpTriggers[i]) { e.currentTarget.checked = true; return; }
                 fireXPTrigger(i);
               }}
             />
-            {/* Rendered markdown from my own verified JSON parsers (trusted content) */}
             {' '}<span dangerouslySetInnerHTML={{ __html: renderGameMarkdown(trigger) }} />
           </label>
         ))}
@@ -666,7 +656,7 @@ function NewDebtForm({ direction, onDone }: { direction: 'owed' | 'owe'; onDone:
     onDone();
   }
 
-  /* Chrome fires blur when the focused input is removed, which would run save() */
+  /* Chrome fires blur when the focused input is removed, which runs save() */
   function cancel() {
     done.value = true;
     onDone();
@@ -765,8 +755,7 @@ const CONTENT_TAB_DEFS: { id: ContentTab; label: string; short: string }[] = [
   { id: 'notebook', label: 'Notebook', short: 'Notes' },
 ];
 
-/* The icon previews the NEXT mode in the normal cycle, not the current one; after a
-   maximize the 'off' title says Restore, since the press returns to the mode left. */
+/* The icon previews the NEXT mode; after a maximize the 'off' title says Restore */
 function SplitCycleButton({ state }: { state: 'off' | 'reflowing' | 'split-button' | 'merged' }) {
   const titles = {
     'off': splitRestoreMode.value ? 'Restore split view' : 'Split view (two tab bars)',
@@ -831,8 +820,7 @@ function TabBar({ pane, tabs, selected, onSelect, onMaximize, showSplitButton, r
   );
 }
 
-/* Split-button bar: one bar drives both panes. Each tab has two half-click zones
-   (left → pane A, right → pane B); warm/cool tints mark which pane holds the tab. */
+/* Each tab has two half-click zones: left → pane A, right → pane B */
 function SplitTabBar({ tabs, paneA, paneB, merged }: {
   tabs: typeof CONTENT_TAB_DEFS;
   paneA: ContentTab;
@@ -877,8 +865,7 @@ function SplitTabBar({ tabs, paneA, paneB, merged }: {
   );
 }
 
-/* withTabs: a TabBar for this pane exists to label the panel; the split-button bar has none.
-   hosts limits which tab trees mount here, so split panes never duplicate one. */
+/* withTabs: a TabBar labels this panel. hosts limits which tab trees mount, so split panes never duplicate one */
 function TabPanels({ pane, selected, isViewing, paneClass, withTabs, hosts }: {
   pane: Pane;
   selected: ContentTab;
@@ -912,9 +899,8 @@ function ContentTabs() {
   const visible = (tab: ContentTab) => tabs.some(t => t.id === tab);
   const mode = splitMode.value;
 
-  /* Fall back locally for this render; persist in an effect (no signal writes mid-render).
-     Covers viewer filtering and a stale persisted pane-B tab. Same-tab panes are only
-     normalized away in reflowing mode — in split-button mode they mean "merged." */
+  /* Fall back for this render and persist in an effect (no signal writes mid-render).
+     Same-tab panes normalize away only in reflowing mode; in split-button mode they mean merged. */
   const paneA = visible(activeContentTab.value) ? activeContentTab.value : 'vitals';
   const fallbackB = paneA === 'disciplines' ? 'vitals' : 'disciplines';
   const visB = visible(splitRightTab.value) ? splitRightTab.value : fallbackB;
@@ -931,9 +917,7 @@ function ContentTabs() {
   const merged = mode === 'split-button' && paneA === paneB;
   const splitContainerRef = useRef<HTMLDivElement>(null);
 
-  /* Pointer capture keeps events flowing to the divider even when the cursor leaves it,
-     so no global listeners are needed. The rect is measured once per drag (the container
-     can't resize mid-drag). Ratio persists to localStorage only — never Firestore. */
+  /* Pointer capture keeps events on the divider, so no global listeners. The ratio persists to localStorage only. */
   function onDividerPointerDown(e: PointerEvent) {
     e.preventDefault();
     const target = e.currentTarget as HTMLElement;
@@ -1151,7 +1135,6 @@ function SnippetBlock({ type, name, fullText, pill, nameClass, label, rootClass 
 
   const toggle = () => { expanded.value = !expanded.value; };
 
-  // All rendered content comes from my own verified JSON parsers (trusted)
   return (
     <div
       class={`vamp-perk ${hasSnippet ? 'vamp-perk--expandable' : ''} ${expanded.value ? 'vamp-perk--expanded' : ''} ${rootClass ?? ''}`}
@@ -1182,7 +1165,7 @@ function SnippetBlock({ type, name, fullText, pill, nameClass, label, rootClass 
   );
 }
 
-/* A name with no game-data match still renders, so the list agrees with the header count. */
+/* A name with no game-data match still renders, so the list agrees with the header count */
 function MeritFlawEntry({ name, pill, selection, text }: { name?: string; pill?: string; selection?: string; text?: string }) {
   if (!name && !text) return null;
   return (
@@ -1231,12 +1214,11 @@ function VitalsTab() {
         const baneLabel = (text: string): { text: string; className: string } =>
           ({ text, className: 'vamp-perk__label--bane' });
 
-        /* Primary bane: the variant replaces standard only when 'variant' is chosen alone. */
+        /* The variant replaces standard only when 'variant' is chosen alone */
         const primary: BaneEntry = char.baneChoice === 'variant' && variant
           ? { key: 'bane', type: 'banes', name: variant.baneName, fullText: variant.consequences, nameClass: 'vamp-bane__name', label: baneLabel('Bloodline Bane:') }
           : { key: 'bane', type: 'banes', name: playbook?.baneName ?? 'Unknown', fullText: playbook?.baneDescription ?? '', nameClass: 'vamp-bane__name', label: baneLabel('Bloodline Bane:') };
 
-        /* Compulsion is last: beside the final Bane when odd, full-width below when even */
         const compulsion: BaneEntry = {
           key: 'compulsion', type: 'compulsions',
           name: playbook?.compulsionName ?? 'None',
@@ -1253,7 +1235,7 @@ function VitalsTab() {
           const full = extras?.folkloricBanes.find(b => b.baneName === fb.baneName);
           extraBanes.push({ key: `folk-${fb.baneName}`, type: 'banes', name: fb.baneName, fullText: full?.consequences ?? '', nameClass: 'vamp-bane__name', label: baneLabel('Folkloric Bane:') });
         }
-        /* Baneful Blood: the patron Clan picked in the Flaw's dropdown curses the Ghoul too */
+        /* The patron Clan picked in Baneful Blood's dropdown curses the Ghoul too */
         const banefulBlood = char.flaws.find(f => f.name === 'Baneful Blood');
         const patronPb = banefulBlood?.selection
           ? gameData.value?.playbooks.find(p => p.name === banefulBlood.selection)
@@ -1287,7 +1269,6 @@ function VitalsTab() {
           if (editMode.value || (guideActive.value && isCreationPhase.value && creationStep.value === 'convictions')) {
             return <ConvictionsCreationPanel />;
           }
-          /* Touchstones always private to viewers & tuck away when collapsed. */
           const showTouchstones = !viewingOtherSheet.value && !collapsed;
           return (
             <div class="vamp-paired vamp-paired--grid">
@@ -1429,8 +1410,7 @@ function ConvictionForm({ index }: { index: number }) {
 
   useFlushOnLeave(debouncedSave);
 
-  /* Resync from the store when it changes underneath (sync, creation reset), unless a local
-     edit is still pending; a character switch always wins and drops the old pending edit. */
+  /* Resync from the store unless a local edit is pending; a character switch always wins and drops it */
   const charId = activeCharacterId.value;
   const storedKey = JSON.stringify([storedConviction, storedTouchstone]);
   const seen = useRef({ key: storedKey, charId });
@@ -1822,8 +1802,7 @@ function MetaLines({ char }: { char: CharacterState }) {
   );
 }
 
-/* Identity bio: full meta + 2×3 grid, or a one-line summary. Renders both so a height
-   media query can force the summary on short screens regardless of the manual toggle. */
+/* Renders the full bio and the summary both, so a height media query can force the summary on short screens */
 function BioBlock({ char }: { char: CharacterState }) {
   const collapsed = char.bioCollapsed ?? false;
   const pronouns = char.bio.pronouns.filter(Boolean).join('/');
@@ -1865,8 +1844,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
 
   useFlushOnLeave(debouncedSave);
 
-  /* Full name, always: shrink the font until it fits two lines rather than
-     truncating or pushing the sidebar down. */
+  /* Shrink the font until the full name fits two lines, never truncate */
   useLayoutEffect(() => {
     const el = displayRef.current;
     if (!el) return;
@@ -1876,7 +1854,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
       el.style.fontSize = `${size}rem`;
       for (let i = 0; i < 32 && size > MIN; i++) {
         const lh = parseFloat(getComputedStyle(el).lineHeight) || size * 18.4;
-        /* Prefer wrapping to 2 lines over shrinking; names wrap only at spaces/hyphens, width check only shrinks a long unbreakable token instead of letting it overflow. */
+        /* Wrap before shrinking; the width check catches a long unbreakable token */
         const fits = el.scrollHeight <= lh * 2 + 1 && el.scrollWidth <= el.clientWidth + 1;
         if (fits) break;
         size = Math.max(MIN, size - STEP);
@@ -1885,7 +1863,7 @@ function NameField({ name, isCreating }: { name: string; isCreating: boolean }) 
     };
     let cancelled = false;
     let lastWidth = -1;
-    /* Font tweaks change height, which are ignored to avoid a loop. */
+    /* Height changes come from the font tweaks, so only width triggers a refit */
     const ro = new ResizeObserver(entries => {
       const w = entries[0].contentRect.width;
       if (Math.abs(w - lastWidth) < 0.5) return;
@@ -1973,8 +1951,7 @@ function MiniIdentityCard() {
   );
 }
 
-/* Preact runs a parent's cleanups before its children's, so the sheet's save waits a
-   microtask for the fields' own unmount flushes to reach the store first. */
+/* Preact runs parent cleanups before children's, so this waits a microtask for the fields' flushes */
 function flushSaveAfterFields() {
   queueMicrotask(() => { void flushSave(); });
 }

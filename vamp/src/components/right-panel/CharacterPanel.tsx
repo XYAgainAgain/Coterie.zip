@@ -1,5 +1,3 @@
-/* All rendered markdown is from Coterie's verified JSON parsers (trusted content, duh) */
-
 import { Fragment } from 'preact';
 import { useRef, useEffect } from 'preact/hooks';
 import {
@@ -34,12 +32,10 @@ function formatStatChip(name: StatName, val: number): string {
 function CustomStatAllocator() {
   const char = character.value;
 
-  /* Which stat is assigned to each spread slot (index into CUSTOM_SPREAD) */
   const slotAssignments: (StatName | null)[] = CUSTOM_SPREAD.map(() => null);
   for (const stat of STAT_NAMES) {
     const val = char.stats[stat];
     if (isNaN(val)) continue;
-    /* Find the first unoccupied slot with this value */
     const idx = CUSTOM_SPREAD.findIndex((sv, i) => sv === val && slotAssignments[i] === null);
     if (idx !== -1) slotAssignments[idx] = stat;
   }

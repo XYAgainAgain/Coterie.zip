@@ -50,7 +50,7 @@
 
   --v-dice-body: var(--_dice-body);
   --v-dice-numeral: var(--_dice-numeral);
-  /* Empty by default so the dice engine falls back to its per-theme font; custom themes set it. */
+  /* Empty by default, so the dice engine uses its per-theme font */
   --v-dice-font: var(--_dice-font);
   --v-dice-metalness: var(--_dice-metalness, 0.3);
 
@@ -73,7 +73,7 @@
   --v-tier-6-border: #c62828;
   --v-tier-12-text: var(--v-accent);
 
-  /* Power level badge gradient (1=purple → 5=amber) */
+  /* Power level badge gradient */
   --v-lvl-1: #6a5acd;
   --v-lvl-2: #7b5ea7;
   --v-lvl-3: #8c6282;
@@ -112,7 +112,6 @@
   /* Theme-switch sweep duration (separate from --v-transition so it never slows hovers). */
   --v-theme-sweep: 300ms ease;
 
-  /* Divider ink: currentColor by default (unchanged); accent 2 under [data-accent-b]. */
   --v-dot-dash-color: currentColor;
 
   --v-dot-dash-h: repeating-linear-gradient(
@@ -144,12 +143,12 @@
   );
 }
 
-/* Font swap: serif mode only remaps body copy; headings/display fonts stay put. */
+/* Serif mode remaps body copy only */
 :root[data-font-mode="serif"] {
   --v-font-body: 'Merriweather', Georgia, serif;
 }
 
-/* Present only while armed (themeSweep.ts), so the live picker and per-load custom themes stay instant. */
+/* Set only while armed (themeSweep.ts), so the live picker and custom-theme loads stay instant */
 :root[data-theme-sweeping] {
   transition:
     --v-bg-primary var(--v-theme-sweep), --v-bg-secondary var(--v-theme-sweep),
@@ -168,7 +167,6 @@
   :root { --v-theme-sweep: 0ms; }
 }
 
-/* The second accent recolors the dot-dash dividers; off falls back to currentColor (single-accent). */
 :root[data-accent-b] {
   --v-dot-dash-color: var(--v-accent-2);
 }

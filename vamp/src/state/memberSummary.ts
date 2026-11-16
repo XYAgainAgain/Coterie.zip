@@ -1,16 +1,12 @@
-/* Pure builder for the roster summary the player publishes to the Coterie doc on save.
-   Firebase-free so the shape + no-op-skip logic stay unit-testable. */
+/* Firebase-free so the shape and no-op skip stay unit-testable */
 import type { StatName } from '../data/types';
 import { STAT_NAMES } from '../data/types';
 import type { CharacterState } from './character';
 import type { CoterieMember } from './coterie';
 
-/* Everything a member entry carries except the transaction-supplied identity keys. */
 export type MemberSummary = Omit<CoterieMember, 'characterId' | 'slug'>;
 
-/* Build the roster summary from a character. The expanded vitals (stats, Hunger, Humanity,
-   Disciplines, Convictions) let the ST roster quick-view render without opening each sheet.
-   Disciplines are the raw slugs the character already stores; the reader maps to names. */
+/* Disciplines stay raw slugs; the reader maps them to names */
 export function buildMemberSummary(state: CharacterState): MemberSummary {
   const pronouns = state.bio.pronouns.filter(Boolean).join('/');
   return {
@@ -39,8 +35,7 @@ function statsEqual(a: Record<StatName, number> | undefined, b: Record<StatName,
   return STAT_NAMES.every(s => (a[s] ?? 0) === (b[s] ?? 0));
 }
 
-/* True when a re-publish would be a no-op. Compares base fields plus the expanded ones,
-   so an old-shape entry (new fields absent) differs once and upgrades itself. */
+/* An old-shape entry (new fields absent) differs once and upgrades itself */
 export function memberSummaryEqual(
   current: Partial<MemberSummary> | undefined,
   next: MemberSummary,

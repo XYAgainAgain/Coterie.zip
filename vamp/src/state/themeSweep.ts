@@ -1,6 +1,6 @@
 let tid: number | null = null;
 
-/* Arm the theme-sweep transition (tokens.css) for one toggle, then disarm. */
+/* Arms the tokens.css sweep transition for one toggle */
 export function sweepThemes(ms = 340): void {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const root = document.documentElement;

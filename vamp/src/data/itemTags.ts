@@ -1,6 +1,6 @@
 import type { TagRef, Item, ItemType } from './types';
 
-/* Reserved virtual container ids (not real items). */
+/* Virtual container ids, not real items */
 export const STASH_ID = 'stash';
 export const HAVEN_ID = 'haven';
 
@@ -9,7 +9,6 @@ export const RANGE_TAG = 'Range';
 
 export const RANGE_BANDS = ['Intimate', 'Hand', 'Close', 'Far', 'Distant'];
 
-/* Fold a min/max pair into one param: single band if equal, else "Min-Max". */
 export function rangeParam(min: string, max: string): string {
   const lo = RANGE_BANDS.indexOf(min);
   const hi = RANGE_BANDS.indexOf(max);
@@ -18,7 +17,6 @@ export function rangeParam(min: string, max: string): string {
   return a === b ? RANGE_BANDS[a] : `${RANGE_BANDS[a]}-${RANGE_BANDS[b]}`;
 }
 
-/* Single bands plus every min-before-max span, valid by construction. */
 export const RANGE_OPTIONS: string[] = RANGE_BANDS.flatMap((band, i) =>
   RANGE_BANDS.slice(i).map((to) => (to === band ? band : `${band}-${to}`)),
 );
@@ -31,8 +29,7 @@ interface TemplateTagMeta {
   param: TagParamKind;
 }
 
-/* Presentation metadata for tags with a numeric/param slot. Lives in the app, not
-   the parser, which stays pure-content. Bases absent here are plain middle tags. */
+/* App-side, so the parser stays pure content; absent bases are plain middle tags */
 export const TEMPLATE_TAGS: Record<string, TemplateTagMeta> = {
   'N-Harm': { slot: 'leading', param: 'number' },
   Range: { slot: 'leading', param: 'text' },
@@ -47,8 +44,7 @@ export const TEMPLATE_TAGS: Record<string, TemplateTagMeta> = {
   '[Trespasser]-Warded': { slot: 'middle', param: 'text' },
 };
 
-/* Must list every leading/trailing base in TEMPLATE_TAGS; an omitted one sorts last
-   (via rankIn) instead of jumping to the front, degrading gracefully if unsynced. */
+/* Must list every leading/trailing base in TEMPLATE_TAGS; an omitted one sorts last */
 const LEADING_ORDER = ['N-Harm', 'Range', 'N-Armor', 'Ignore-Armor', 'Ignore-BP-Armor'];
 const TRAILING_ORDER = ['N-Use', 'N-Charge', 'Recharge-X'];
 
@@ -63,8 +59,7 @@ export interface OrderedTags {
   trailing: TagRef[];
 }
 
-/* Split tags into fixed leading/trailing slots plus the player-ordered (draggable)
-   middle. The item name renders between leading and middle. */
+/* The item name renders between leading and middle */
 export function orderTags(tags: TagRef[]): OrderedTags {
   const leading: TagRef[] = [];
   const middle: TagRef[] = [];
@@ -83,8 +78,7 @@ export function orderTags(tags: TagRef[]): OrderedTags {
   return { leading, middle, trailing };
 }
 
-/* Display string for a tag. N- templates fold the param in front (N-Harm + '3' ->
-   '3-Harm'); -X templates fold it behind (Recharge-X + 'Dawn' -> Recharge-Dawn). */
+/* N-Harm + '3' → '3-Harm'; Recharge-X + 'Dawn' → 'Recharge-Dawn' */
 export function tagDisplay(ref: TagRef): string {
   if (ref.base === CUSTOM_TAG) return ref.custom?.label ?? '';
   if (ref.base === RANGE_TAG) return ref.param ?? 'Range';
@@ -104,7 +98,7 @@ export function isWholeAtLeast(raw: string, min: number): boolean {
   return /^\d+$/.test(v) && Number(v) >= min;
 }
 
-/* The numeric Harm/Armor/Use/etc. value a tag carries, or 0 if not that template. */
+/* 0 unless the tag is that template */
 export function tagNumber(ref: TagRef, base: string): number {
   if (ref.base !== base) return 0;
   const n = parseInt(ref.param ?? '', 10);
@@ -120,7 +114,6 @@ export function isEquippableType(type: ItemType): boolean {
   return EQUIPPABLE_TYPES.has(type);
 }
 
-/* Only loose-carried items of an equippable type can be at the ready. */
 export function canEquip(item: Item): boolean {
   return item.containerId === null && isEquippableType(item.type);
 }

@@ -8,8 +8,7 @@ import { HAVEN_ID, RANGE_BANDS, isWholeAtLeast } from '../../../data/itemTags';
 import { ITEM_TYPES, type Item, type ItemType, type ItemTag } from '../../../data/types';
 import type { StRosterEntry } from '../../../state/stRosterLogic';
 
-/* ST edits route through the transactional Haven writers, which toast the deploy notice on
-   the interim permission-denied. Same editor UI the player uses, different store. */
+/* The player's editor UI, routed through the transactional ST Haven writers */
 const HAVEN_ST_STORE: ItemStore = {
   update: (id, patch) => { void stUpdateHavenItem(id, patch); },
   remove: (id) => { void stRemoveHavenItem(id); },
@@ -29,8 +28,7 @@ function newHavenItem(name: string, type: ItemType, tags: Item['tags'], isContai
   };
 }
 
-/* Full Possessions-style add flow: type-driven prompts (Weapon → N-Harm + Range, Wearable →
-   Armor/Container) pre-fill the starter tags, same as the player's QuickAdd. */
+/* Type-driven prompts pre-fill starter tags, like the player's QuickAdd */
 function AddHavenForm() {
   const open = useSignal(false);
   const name = useSignal('');
@@ -120,8 +118,7 @@ function AddHavenForm() {
   );
 }
 
-/* Mirrors the sheet's "Move to…" but ST-sourced: sends the item to a consented member's gift
-   queue (stGiftHavenItem removes it from the Haven in the same transaction). */
+/* stGiftHavenItem removes the item from the Haven in the same transaction */
 function SendControl({ item, members }: { item: Item; members: StRosterEntry[] }) {
   const open = useSignal(false);
   if (members.length === 0) return null;

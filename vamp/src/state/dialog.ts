@@ -41,7 +41,6 @@ function supersede() {
   else open.resolve(null);
 }
 
-/* Themed replacement for window.confirm(). Resolves true on confirm, false on cancel/dismiss. */
 export function vampConfirm(message: ComponentChildren, opts: ConfirmOptions = {}): Promise<boolean> {
   return new Promise(resolve => {
     supersede();
@@ -49,7 +48,6 @@ export function vampConfirm(message: ComponentChildren, opts: ConfirmOptions = {
   });
 }
 
-/* Themed replacement for window.prompt(). Resolves the entered string, or null on cancel/dismiss. */
 export function vampPrompt(message: ComponentChildren, opts: PromptOptions = {}): Promise<string | null> {
   return new Promise(resolve => {
     supersede();
@@ -57,7 +55,7 @@ export function vampPrompt(message: ComponentChildren, opts: PromptOptions = {})
   });
 }
 
-/* Resolve the open request and tear it down. Called by VampDialog. */
+/* Called by VampDialog */
 export function closeDialog(value: boolean | string | null) {
   const open = activeDialog.value;
   if (!open) return;

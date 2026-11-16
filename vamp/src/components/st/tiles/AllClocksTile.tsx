@@ -11,8 +11,7 @@ type Step = 'idle' | 'pick-size' | 'details';
 type Segments = 4 | 6 | 8;
 type Scope = 'st-private' | 'character' | 'coterie';
 
-/* "Start a New Clock" for the ST. Only the ST-private scope builds today; the other two are
-   shown disabled ("soon") so the scoping UI shape is already in place (see §12.9 item 6). */
+/* Only the ST-private scope is built; the other two show disabled */
 function NewStClock() {
   const step = useSignal<Step>('idle');
   const segments = useSignal<Segments>(4);
@@ -83,8 +82,7 @@ function NewStClock() {
   );
 }
 
-/* Read-only aggregate of every consented member's personal clocks, plus the ST's own private
-   clocks (fillable, deletable). The shared Masquerade Clock lives on the rail, not here. */
+/* Members' clocks are read-only; the ST's own are fillable. The Masquerade Clock lives on the rail. */
 export function AllClocksTile({ roster }: { roster: StRosterEntry[] }) {
   const { members, totalPersonal } = clocksForCanvas({ roster });
   const stClocks = stState.value.clocks;

@@ -1,4 +1,4 @@
-/* Resizable right panel with drag handle. Ported from Deva's RightColumn. */
+/* Ported from Deva's RightColumn */
 
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';

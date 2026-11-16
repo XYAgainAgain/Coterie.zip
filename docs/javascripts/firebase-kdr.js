@@ -1,5 +1,4 @@
-/* Firebase RTDB: Batthew's worldwide counters.
-   SDK loaded via CDN in main.html, this file inits and exposes helpers. */
+/* Batthew's worldwide counters; the SDK loads via CDN in main.html */
 (function () {
   'use strict';
 

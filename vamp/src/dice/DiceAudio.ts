@@ -1,12 +1,5 @@
-/*
- * Plays full roll clips from /assets/audio/dice/{surface}/.
- * Files: {1..6}d6-{a,b,c}.ogg + manyd6-{a,b,c}.ogg
- * Triggered on first surface impact; playbackRate can be matched
- * to pre-simulated roll duration for automatic tonal variation.
- *
- * Volume, mute, and surface are driven by device-tier signals in state/settings.ts.
- * Import direction: dice imports from state, never the reverse, so lazy-loading holds.
- */
+/* Roll clips from /assets/audio/dice/{surface}/: {1..6}d6-{a,b,c}.ogg and manyd6-{a,b,c}.ogg.
+   Dice imports from state, never the reverse, so lazy-loading holds. */
 
 import { effect } from '@preact/signals';
 import { diceVolume, diceMuted, diceSurface, type DiceSurface } from '../state/settings';
@@ -58,21 +51,18 @@ export class DiceAudio {
 
     const initialSurface = diceSurface.value;
     await this.loadBuffers(initialSurface);
-    /* If the user switched surface while the first load was in flight, honor the latest.
-       Compared against the captured initial value (not loadedSurface) so a hardwood
-       fallback can't spin into a reload loop. */
+    /* Honor a surface switch made mid-load. Compared to the initial value, not loadedSurface,
+       so a hardwood fallback can't loop. */
     if (!this.disposed && diceSurface.value !== initialSurface) {
       await this.loadBuffers(diceSurface.value);
     }
 
-    /* Live volume/mute: master gain follows the signals mid-session. */
     this.disposers.push(effect(() => {
       const g = diceMuted.value ? 0 : diceVolume.value;
       if (this.masterGain) this.masterGain.gain.value = g;
     }));
 
-    /* Surface swap: reload buffers lazily when the selection changes. The first run sees
-       the already-loaded surface and skips. */
+    /* The first run sees the loaded surface and skips */
     this.disposers.push(effect(() => {
       const s = diceSurface.value;
       if (!this.disposed && this.loadedSurface !== null && this.loadedSurface !== s) {
@@ -115,7 +105,7 @@ export class DiceAudio {
       if (r) next.set(r.key, r.buf);
     }
 
-    /* Surface assets missing entirely → fall back to hardwood (safety net; all six ship). */
+    /* Missing surface assets fall back to hardwood (all six ship) */
     if (next.size === 0 && surface !== FALLBACK_SURFACE) {
       console.warn('[Dice Audio] No clips for surface "%s"; falling back to %s', surface, FALLBACK_SURFACE);
       await this.loadBuffers(FALLBACK_SURFACE);
@@ -128,19 +118,13 @@ export class DiceAudio {
     console.log('[Dice Audio] Loaded %d clips for surface "%s"', next.size, surface);
   }
 
-  /* Returns the resume promise so playback can wait for a suspended
-     context (autoplay policy) instead of silently dropping the first roll */
+  /* Returns the resume promise so playback waits on a suspended context (autoplay policy) */
   resume(): Promise<void> {
     if (this.ctx?.state === 'suspended') return this.ctx.resume();
     return Promise.resolve();
   }
 
-  /**
-   * Play a roll clip matched to dice count.
-   * If rollDuration is provided (from pre-simulation), playbackRate
-   * is adjusted so the clip matches the physics timing.
-   * Without it, a random rate variation is applied.
-   */
+  /** With rollDuration (from pre-simulation) the rate matches physics timing; without it, a random variation */
   playRoll(diceCount: number, rollDuration?: number, speedMultiplier = 1): void {
     if (!this.loaded || !this.ctx) return;
 
@@ -177,8 +161,6 @@ export class DiceAudio {
     source.start(this.ctx.currentTime);
   }
 
-  /* Per-impact sounds for individual dice-to-surface/dice-to-dice collisions.
-     Requires impact clips; stubbed until organized. */
   playImpact(volume: number): void {
     if (!this.loaded || !this.ctx) return;
     // TODO: load and play individual impact clips when available

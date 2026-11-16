@@ -1,7 +1,6 @@
 import { rosterDebtGroups, type StRosterEntry } from '../../../state/stRosterLogic';
 import type { Debt } from '../../../state/character';
 
-/* Read-only debt line: the sheet's pip (state only, no handlers) plus who + what. */
 function DebtLine({ d }: { d: Debt }) {
   return (
     <div class="vamp-st-debt__line">
@@ -23,8 +22,7 @@ function DebtColumn({ label, debts }: { label: string; debts: Debt[] }) {
   );
 }
 
-/* Read-only, full-Coterie debt aggregation. Mirrors the sheet's OWED / OWE bifurcation, but
-   from the ST's POV (owed TO them | they owe). Locked members are excluded upstream. */
+/* From the ST's POV: owed TO them | they owe. Locked members are excluded upstream. */
 export function DebtTrackerTile({ roster }: { roster: StRosterEntry[] }) {
   const groups = rosterDebtGroups(roster);
   if (groups.length === 0) {

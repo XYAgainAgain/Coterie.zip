@@ -11,7 +11,7 @@ const cache = new Map<string, unknown>();
 
 export function clearFetchCache(): void { cache.clear(); }
 
-/* Read generatedAt from the already-fetched in-memory cache (avoids a second network hit) */
+/* From the in-memory cache, no second fetch */
 export function getCachedGeneratedAt(): string | null {
   const raw = cache.get('playbooks') as { generatedAt?: string } | undefined;
   return raw?.generatedAt ?? null;
@@ -21,8 +21,7 @@ async function fetchJSON<T>(name: string): Promise<T> {
   const cached = cache.get(name);
   if (cached) return cached as T;
 
-  /* Anchored to the app base; a relative './' resolves against two-segment
-     URLs like /vamp/{code}/{slug} and 404s on cold cache */
+  /* A relative './' resolves against two-segment URLs like /vamp/{code}/{slug} and 404s */
   const res = await fetch(`${import.meta.env.BASE_URL}data/${name}.json`);
   if (!res.ok) throw new Error(`Failed to load ${name}.json: ${res.status} ${res.statusText}`);
 
@@ -61,8 +60,7 @@ export const getSnippets = () => getEntries<SnippetEntry>('snippets').catch((e) 
   console.warn('[Vamp] snippets.json failed to load; snippets disabled.', e);
   return [] as SnippetEntry[];
 });
-/* Catch like snippets: a missing/stale tags.json degrades Possessions tooltips and
-   autocomplete to plain text rather than bricking the whole app's boot. */
+/* A missing tags.json degrades Possessions tooltips to plain text instead of bricking boot */
 export const getItemTags = () => getEntries<ItemTag>('tags').catch((e) => {
   console.warn('[Vamp] tags.json failed to load; item tags disabled.', e);
   return [] as ItemTag[];

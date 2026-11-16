@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-/* Stub the persistence + character + stState chain so recordRoll is tested in isolation (no Firebase). */
+/* Stubs persistence, character, and stState so recordRoll runs without Firebase */
 const mocks = vi.hoisted(() => ({
   appendCoterieRoll: vi.fn(async (_entry: Record<string, unknown>) => true),
   activeCoterie: { value: null as string | null },

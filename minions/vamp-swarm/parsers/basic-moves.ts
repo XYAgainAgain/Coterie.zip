@@ -14,10 +14,9 @@ const SOURCE = 'docs/core-systems/basic-moves.md';
 /* Splits at each tier marker: **On a 10+,** or **Advanced: On a 12+,** */
 const TIER_SPLIT_RE = /(?=\*\*(?:Advanced: )?On a )/;
 
-/* Extracts the tier label from a chunk that starts with a tier marker */
 const TIER_LABEL_RE = /^\*\*(?:Advanced: )?On a (.+?),?\*\*/;
 
-/* Normalize en dashes in tier labels to hyphens */
+/* En dashes → hyphens */
 function normalizeTier(raw: string): string {
   return raw.replace(/–/g, '-');
 }
@@ -26,7 +25,7 @@ function rawText(tokens: Token[]): string {
   return tokens.map(t => t.raw).join('');
 }
 
-/** Find the trigger paragraph's raw text (first paragraph with bold "When"). */
+/** First paragraph with a bold "When" */
 function findTriggerParagraph(tokens: Token[]): string | null {
   for (const t of tokens) {
     if (t.type === 'paragraph' && t.raw.includes('**When ')) return t.raw;
@@ -55,7 +54,7 @@ function extractRollStat(paraRaw: string): string | null {
   return null;
 }
 
-/** Extracts a stat-options list that appears between the trigger and the first tier marker. */
+/** The list between the trigger and the first tier marker */
 function extractStatOptions(tokens: Token[]): string[] | null {
   let foundTrigger = false;
   for (const t of tokens) {
@@ -103,8 +102,7 @@ function parseStandardMove(section: Section): StandardMove {
     );
   }
 
-  /* Every standard Move must define the 6- failure outcome; three non-failure tiers
-     (7-9/10+/12+) would otherwise pass the count check and ship a Move that can't fail. */
+  /* Without a 6- tier, three non-failure tiers pass the count check and ship a Move that can't fail */
   if (!outcomes.some(o => o.tier === '6-')) {
     throw new Error(
       `[Basic Moves > ${section.name}] Missing the 6- failure tier (found: ${outcomes.map(o => o.tier).join(', ')})`

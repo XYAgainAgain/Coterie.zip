@@ -33,8 +33,7 @@ const SETTINGS_TABS = [
 ] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number]['id'];
 
-/* Mask-image icons aren't fetched until first referenced, so a freshly-shown state (e.g.
-   the mute glyph on first click) can flash blank. Warm the HTTP cache once up front. */
+/* Mask-image icons aren't fetched until first used, so a new state can flash blank; warm the cache */
 for (const name of ['gear', 'vamp/vol-mute', 'vamp/vol-low', 'vamp/vol-mid', 'vamp/vol-high']) {
   new Image().src = `/assets/images/${name}.svg`;
 }
@@ -68,8 +67,7 @@ export function SettingsDrawer() {
   const tablistRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
 
-  /* Opening moves focus onto the active tab; closing hands it back to the gear only when the
-     unmounted drawer stranded it on body, so focus elsewhere on the page is never stolen. */
+  /* Closing returns focus to the gear only when the unmounted drawer stranded it on body */
   useEffect(() => {
     const open = settingsOpen.value;
     if (open && !wasOpen.current) {
@@ -81,13 +79,12 @@ export function SettingsDrawer() {
     wasOpen.current = open;
   }, [settingsOpen.value]);
 
-  /* Persistent drawer, stays open until intentionally closed (gear, close button, Escape).
-     Escape is stopped from leaking into the sheet's editable-field cancel handlers. */
+  /* Escape must not leak into the sheet's editable-field cancel handlers */
   useEffect(() => {
     if (!settingsOpen.value) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        /* A hex field reverts its draft first; its own handler stops propagation. */
+        /* A hex field reverts its draft first and stops propagation */
         if ((e.target as HTMLElement | null)?.classList?.contains('vamp-settings-color__hex')) return;
         e.stopPropagation();
         settingsOpen.value = false;
@@ -198,8 +195,7 @@ function RadioGroup<T extends string>(props: {
 }
 
 function ThemeTab() {
-  /* On the /st route the theme editor targets stState (the Coterie dashboard palette);
-     on a sheet it targets the character. The engine + UI are identical; only the store differs. */
+  /* /st edits stState (the dashboard palette); a sheet edits the character */
   const stMode = stDashboardActive.value;
   const onSheet = !!activeCharacterId.value;
   const canCustom = stMode || onSheet;
@@ -207,8 +203,7 @@ function ThemeTab() {
   const customIsActive = stMode ? !!ct : customThemeActive.value;
 
   function selectBase(id: Theme) {
-    /* On /st with a custom theme set, a base preset retargets ITS base (matching T and the eye,
-       which cycle it); with no custom it switches the device theme like a player route. */
+    /* With a custom theme a preset retargets its base, as T and the eye do; without, it switches the device theme */
     if (stMode) {
       if (stState.value.theme) patchStTheme({ base: id as ThemeBase });
       else setDeviceTheme(id);
@@ -283,8 +278,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
   const clearArmed = useSignal(false);
   useDisarm(clearArmed);
 
-  /* Sync the text field when the accent changes from elsewhere (OS picker, cross-device
-     sync), but never while the user is mid-edit. hasFocused-ref pattern, not activeElement. */
+  /* Follows outside accent changes, never mid-edit; hasFocused ref, not activeElement */
   useEffect(() => {
     if (!hexFocused.current) hexDraft.value = ct.accent;
   }, [ct.accent]);
@@ -295,11 +289,10 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
       onPatch({ accent: normalized });
       hexDraft.value = normalized;
     } else {
-      hexDraft.value = ct.accent; /* revert invalid input */
+      hexDraft.value = ct.accent;
     }
   }
 
-  /* Second accent defaults to the complement; the hex field and randomize button override it. */
   const accent2Value = normalizeHex(ct.accent2 ?? '') ?? autoAccentB(ct.accent);
   const hex2Draft = useSignal(accent2Value);
   const hex2Focused = useRef(false);
@@ -311,7 +304,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
     const normalized = normalizeHex(hex2Draft.value);
     if (!normalized) { hex2Draft.value = accent2Value; return; }
     hex2Draft.value = normalized;
-    /* An unchanged commit must not pin the auto-derived B, which re-derives from A until edited */
+    /* An unchanged commit must not pin the auto-derived B, which follows A until edited */
     if (normalized !== accent2Value) onPatch({ accent2: normalized });
   }
   function randomizeAccent2() {
@@ -322,7 +315,7 @@ function CustomThemeSection({ ct, onPatch, onClear }: { ct: CustomTheme; onPatch
   function randomizeAccentA() {
     const c = randomAccent();
     hexDraft.value = c;
-    /* Clear accent 2 so it re-derives a fresh coordinated pair from the new accent 1. */
+    /* null re-derives a fresh pair from the new accent */
     onPatch({ accent: c, accent2: null });
   }
   const dualOn = ct.accentB !== false;
@@ -612,9 +605,8 @@ function SignOutRow() {
       await flushSave();
       stopCoterieListener();
       await signOutUser();
-    } catch { /* fall through to reload regardless */ }
-    /* Reload to /vamp/ so boot re-runs and Firebase mints a fresh anonymous session,
-       rather than threading post-signout cleanup through every signal. */
+    } catch { /* reload regardless */ }
+    /* Rebooting mints a fresh anonymous session without per-signal signout cleanup */
     location.assign('/vamp/');
   }
 
@@ -644,8 +636,7 @@ function RecreateRow() {
     if (timer.current) clearTimeout(timer.current);
     confirm.value = false;
     settingsOpen.value = false;
-    /* Re-enter creation WITHOUT the guide/tour: dropdowns and radios unlock, nothing is
-       wiped. The DONE button in CreationProgress exits. */
+    /* No guide or tour, and nothing is wiped; CreationProgress's DONE button exits */
     enterCreationMode();
   }
 

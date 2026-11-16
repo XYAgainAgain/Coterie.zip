@@ -83,8 +83,7 @@ export class DiceEngine {
       attributeFilter: ['data-theme'],
     });
 
-    /* Custom-theme accent/font/metalness edits don't move data-theme, so they re-skin via
-       this event instead. Debounced because a color-picker drag fires it rapidly. */
+    /* Accent, font, and metalness edits don't move data-theme, so they arrive by event, debounced for picker drags */
     window.addEventListener('vamp-dice-theme', this.onDiceThemeEvent);
 
     this.startTime = performance.now() / 1000;
@@ -101,9 +100,7 @@ export class DiceEngine {
     this.faceTextures = generateDiceTextures(theme);
     this.renderer.setLightingTheme(theme);
 
-    /* Swap materials onto new textures before disposing old ones — avoids
-       a one-frame window where RAF renders with disposed GPU resources.
-       The shared die set covers every live die in one pass. */
+    /* Swap before disposing, so no frame renders with disposed GPU resources */
     this.renderer.reskinSpinnerCube(this.faceTextures);
     this.renderer.setDieFaceMaps(this.faceTextures);
 
@@ -146,7 +143,7 @@ export class DiceEngine {
       const y = hand.y + (Math.random() - 0.5) * 0.5;
       this.physics.spawnDie(x, z, undefined, y);
       this.renderer.createDie();
-      /* Mark the shadow dirty on the spawn frame so the first die isn't shadowless for a frame. */
+      /* Dirty on the spawn frame so the first die isn't shadowless */
       this.renderer.requestShadowUpdate();
       console.log('[Dice] Spawned die %d/%d (batch #%d), total %d/%d',
         index + 1, count, batchId, this.physics.getDiceCount(), this.physics.getMaxDice());
@@ -203,9 +200,7 @@ export class DiceEngine {
 
     this.fadeTimeoutId = setTimeout(() => {
       if (cancel.flag || this.disposed) return;
-      /* Dice materials are transparent from creation, so the fade is a pure opacity
-         (uniform) ramp. The old per-frame needsUpdate forced a material rebuild +
-         pipeline compile every frame — the post-roll freeze. */
+      /* Opacity is a uniform ramp; a per-frame needsUpdate forces a pipeline compile every frame */
       const start = performance.now();
       const fade = () => {
         if (cancel.flag || this.disposed) return;
@@ -261,7 +256,6 @@ export class DiceEngine {
     if (this.running || this.disposed) return;
     this.running = true;
     this.lastFrameTime = performance.now();
-    /* Let the WebGPU renderer drive the loop (frame pacing synced to the device). */
     this.renderer.setAnimationLoop(this.loop);
   }
 
@@ -293,8 +287,7 @@ export class DiceEngine {
     }
 
     this.renderer.syncWithPhysics(this.physics.getBodyTransforms());
-    /* Shadows are off-by-default; refresh only while dice are on screen (the spinner casts
-       none). Keeps the idle loop free of a per-frame depth pass. */
+    /* Refresh only while dice are on screen (the spinner casts none), so the idle loop skips the depth pass */
     if (this.physics.getDiceCount() > 0) this.renderer.requestShadowUpdate();
     this.effects.tick(dt);
     this.renderer.render();

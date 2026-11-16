@@ -15,7 +15,7 @@ import { renderGameMarkdown } from '../../data/transforms';
 import { STAT_NAMES } from '../../data/types';
 import type { StatName, Merit, Flaw } from '../../data/types';
 import { CollapsibleSection, confirmBuyAdvancedMove } from './shared';
-import { onActivateKey } from './MovesPanel';
+import { onActivateKey } from '../../utils/onActivateKey';
 import { showToast } from '../../state/toasts';
 import { checkLimitEligibility, getSubSelectionOptions } from '../../state/meritLimits';
 
@@ -49,29 +49,27 @@ function checkFlawEligibility(flaw: Flaw, char: CharacterState): boolean {
   return checkLimitEligibility(flaw.limit, char, gameData.value);
 }
 
-/* All rendered markdown here is from Coterie's verified JSON parsers (trusted content) */
 export function AdvancementPanel() {
   const data = gameData.value;
   const char = character.value;
   const pb = currentPlaybook.value;
   const isCreation = creationMode.value && creationStep.value === 'xp';
   const isEdit = editMode.value;
-  /* Edit mode outside creation: Merits, Flaws, and Banes go through XP like Powers (BUY/TAKE or a free ADD) */
+  /* Outside creation, Merits, Flaws, and Banes go through XP like Powers */
   const xpButtons = isEdit && !isCreation;
   const bpLocked = BP_LOCKED_PLAYBOOKS.has(char.playbook);
   /* Queued BP upgrades count toward the cap, or BP 4 could buy two that clamp to one */
   const projectedBp = char.bp + char.pendingUpgrades.filter(u => u.type === 'bp').length;
   const cap = statCap.value;
 
-  /* Snapshot starting Disciplines and re-base XP on the first XP-step visit, and again after a
-     Playbook switch empties the snapshot; the snapshot guards against remounts clobbering XP */
+  /* Re-bases XP on the first XP-step visit and after a Playbook switch; the snapshot stops remounts clobbering XP */
   useEffect(() => {
     if (!isCreation) return;
     const cur = character.value;
     if (xpStepSnapshotDue(cur)) updateCharacter(xpStepRebase(cur));
   }, [isCreation, char.unlockedDisciplines.length, stepComplete.value.disciplines]);
 
-  /* Display-only formula breakdown (XP itself is managed imperatively by each toggle/purchase) */
+  /* Display only; each toggle or purchase manages XP itself */
   const bpBase = Math.max(1, char.bp) * 2;
   const flawXP = char.flaws.reduce((sum, f) => sum + parseXPValue(f.xpGain), 0);
   const baneXP = char.folkloricBanes.filter(b => !b.fromPlaybookBane)
@@ -80,20 +78,17 @@ export function AdvancementPanel() {
   const rawStarting = bpBase + flawXP + baneXP + variantXP;
   const startingXP = startingXPPool(char);
 
-  /* Merits + Flaws combined cap: 2 + max(1, BP) during creation */
   const meritFlawCap = 2 + Math.max(1, char.bp);
   const meritFlawCount = char.merits.length + char.flaws.length;
   const atMeritFlawCap = isCreation && meritFlawCount >= meritFlawCap;
 
-  /* Folkloric Bane cap: 3 user-chosen (Baali auto-grants don't count) */
+  /* Baali auto-grants don't count toward the Bane cap */
   const isBaali = char.playbook === 'Baali';
   const userBaneCount = char.folkloricBanes.filter(b => !b.fromPlaybookBane).length;
   const atBaneCap = isCreation && userBaneCount >= 3;
 
   const isClan = pb?.category === 'clan';
   const optExtras = data?.optionalExtras;
-
-  /* All handlers read fresh signal values to avoid stale-closure bugs on rapid clicks */
 
   function toggleMerit(name: string, xpCost: string, chosenXP?: string) {
     const effectiveCost = chosenXP ?? xpCost;
@@ -115,8 +110,8 @@ export function AdvancementPanel() {
     }
   }
 
-  /* In creation a gain lands in the starting pool; warn first if its 10 XP cap would eat part of it.
-     A sheet that changed while the dialog was up is stale, so the pick is dropped. */
+  /* In creation a gain lands in the starting pool; warn if its 10 XP cap would eat part of it.
+     A sheet that changed while the dialog was up is stale, so the pick drops. */
   async function poolGainOK(cur: CharacterState, next: CharacterState, gain: number) {
     if (!isCreation) return true;
     return await confirmPoolGain(gain, startingXPPool(next) - startingXPPool(cur)) && character.value === cur;
@@ -160,7 +155,7 @@ export function AdvancementPanel() {
     const cur = character.value;
     const spent = startingXPPool(cur) - cur.xp;
     const existing = cur.folkloricBanes.find(b => b.baneName === baneName);
-    /* Auto-granted (Baali) Banes are mandatory; no UI path reaches here, but stay safe */
+    /* Auto-granted (Baali) Banes are mandatory; no UI path reaches here */
     if (existing?.fromPlaybookBane) return;
     if (existing) {
       const nextBanes = cur.folkloricBanes.filter(b => b.baneName !== baneName);
@@ -225,7 +220,7 @@ export function AdvancementPanel() {
     if (await confirmGain(parseXPValue(xpGain))) takeBane(baneName, xpGain);
   }
 
-  /* Taken tonight: undo through the ledger so its XP moves back. Older picks just leave. */
+  /* Taken tonight: undo through the ledger so its XP moves back; older picks just leave */
   async function dropExtra(type: 'merit' | 'flaw' | 'bane', name: string, remove: () => void) {
     const p = character.value.purchases.find(x => x.type === type && x.name === name);
     if (p) await refund(p.xpCost, () => refundPurchase(p.id));
@@ -641,7 +636,7 @@ function FolkloricBaneRow({ bane, selected, granted, disabled, onToggle, onTakeF
   );
 }
 
-/* Edit mode's pair for an untaken extra: spend or gain its XP, or ADD it free when the Storyteller grants it */
+/* Spend or gain an untaken extra's XP, or ADD it free when the Storyteller grants it */
 function XPPickButtons({ name, xp, gain, disabled, cantAfford, onXP, onAdd }: {
   name: string;
   xp: number;

@@ -2,7 +2,6 @@ import { resolve } from 'node:path';
 import { readMarkdown } from '../common/io.js';
 import type { SnippetEntry } from '../schemas/snippets.js';
 
-/* Reads minions/vamp-swarm/snippets.md, not from docs/ */
 const SOURCE = 'minions/vamp-swarm/snippets.md';
 
 const H2_RE = /^## (.+)$/;

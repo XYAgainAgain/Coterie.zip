@@ -19,13 +19,11 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
-/* An undefined field (e.g. an optional left unset) otherwise makes setDoc throw before the
-   network, freezing that doc's cloud copy while IDB keeps looking healthy. */
+/* Otherwise an unset optional makes setDoc throw before the network, silently freezing the cloud copy */
 export const db = initializeFirestore(app, { ignoreUndefinedProperties: true });
 export const auth = getAuth(app);
 
-/* Resolves with the user's UID once auth completes.
-   If a session already exists, it reuses it. Otherwise, signs in anonymously. */
+/* Reuses an existing session, else signs in anonymously */
 export const authReady: Promise<string> = new Promise((resolve, reject) => {
   const unsub = onAuthStateChanged(auth, user => {
     unsub();
@@ -48,25 +46,16 @@ const actionCodeSettings = {
   handleCodeInApp: true,
 };
 
-/* Send a sign-in link to the given email address */
 export async function sendEmailLink(email: string): Promise<void> {
   await sendSignInLinkToEmail(auth, email, actionCodeSettings);
   localStorage.setItem(EMAIL_STORAGE_KEY, email);
 }
 
-/* Check if the current URL is an email sign-in link and complete the flow.
-   For anonymous users, links the email credential to preserve the existing UID.
-
-   Never throws: a dead link (expired, already used, or invalidated by a newer
-   send) used to bubble into the boot promise and brick the app with "Failed to
-   load game data" — and since the URL kept the dead code, every reload
-   re-failed. Failures now toast and let the app boot normally. */
+/* Never throws, so a dead link can't brick boot; anonymous users link the credential to keep their UID */
 export async function handleEmailLinkRedirect(): Promise<boolean> {
   if (!isSignInWithEmailLink(auth, window.location.href)) return false;
 
-  /* Once the code has been submitted (consumed, success or not), drop it from the
-     URL so a reload can't replay it. A cancelled prompt never submits, so the
-     still-valid link must survive for a retry. */
+  /* A submitted code leaves the URL so a reload can't replay it; a cancelled prompt keeps the link for a retry */
   let codeSubmitted = false;
   let email: string | null = null;
   try { email = localStorage.getItem(EMAIL_STORAGE_KEY); } catch {}
@@ -116,8 +105,7 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
   } catch (err: unknown) {
     const code = err instanceof Error && 'code' in err ? (err as { code: string }).code : '';
     console.error('[Auth] Email link sign-in failed:', err);
-    /* A remembered address from an older request doesn't match this link; forget it so the
-       next click on the same (still valid) link asks for the right one. */
+    /* A remembered address from an older request mismatches; forget it so the next click asks */
     if (code === 'auth/invalid-email' && emailFromStorage) {
       try { localStorage.removeItem(EMAIL_STORAGE_KEY); } catch {}
       showToast('That link was sent to a different address. Click it in your email again and confirm the address it went to.', 'error');
@@ -137,7 +125,6 @@ export async function handleEmailLinkRedirect(): Promise<boolean> {
 
 import { signal } from '@preact/signals';
 
-/* Reactive signal: email address if the current user has linked an email identity */
 export const linkedEmail = signal<string | null>(null);
 
 function refreshLinkedEmail() {
@@ -150,8 +137,7 @@ function refreshLinkedEmail() {
 /* Boot surfaces an auth failure itself; this only keeps the derived promise from going unhandled */
 authReady.then(() => refreshLinkedEmail(), () => {});
 
-/* Sign out the linked account. This leaves no current user (authReady's listener is one-shot),
-   so callers must reload for boot to mint a fresh anonymous session. */
+/* Leaves no current user (authReady's listener is one-shot), so callers must reload */
 export async function signOutUser(): Promise<void> {
   await signOut(auth);
   linkedEmail.value = null;

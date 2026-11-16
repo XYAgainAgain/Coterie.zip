@@ -7,13 +7,12 @@ export class DiceRenderer {
   readonly camera: THREE.PerspectiveCamera;
   readonly renderer: THREE.WebGPURenderer;
   private cubes: THREE.Mesh[] = [];
-  /* All dice share one geometry; per-die allocation re-uploaded identical vertex data every roll */
+  /* Shared by every die, so a roll uploads no vertex data */
   private dieGeometry = new RoundedBoxGeometry(1, 1, 1, 4, 0.1);
-  /* All dice also share one 6-material set. Fresh materials per roll meant a node build +
-     pipeline compile mid-tumble (the freeze-then-jump hitch, worst on Firefox WebGPU). */
+  /* One shared 6-material set: fresh materials per roll compile a pipeline mid-tumble (Firefox WebGPU) */
   private dieMaterials: THREE.MeshStandardMaterial[] | null = null;
   private spinnerCube: THREE.Mesh | null = null;
-  /* CSS-px x the spinner should center on (tracks the header wordmark); null = corner default */
+  /* CSS px the spinner centers on (the header wordmark); null = corner default */
   private spinnerAnchorX: number | null = null;
   private cssWidth: number;
   private shadowFloor: THREE.Mesh | null = null;
@@ -51,8 +50,7 @@ export class DiceRenderer {
 
   async init(): Promise<void> {
     await this.renderer.init();
-    /* Force PSO compilation so the first real roll has no hitch (incl. one shadow pass,
-       since autoUpdate is off and would otherwise compile the shadow pipeline mid-roll). */
+    /* Force PSO compilation, shadow pass included (autoUpdate is off), so the first roll has no hitch */
     if (this.sun) this.sun.shadow.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
@@ -62,8 +60,7 @@ export class DiceRenderer {
     this.sun.position.set(-5, 20, -6);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
-    /* The orbiting sun would otherwise re-render the depth pass every frame. Only the
-       (non-shadow-casting) spinner shows at idle, so refresh the map on demand during rolls. */
+    /* Only the non-shadow-casting spinner shows at idle, so the shadow map refreshes on demand during rolls */
     this.sun.shadow.autoUpdate = false;
     this.sun.shadow.camera.left = -20;
     this.sun.shadow.camera.right = 20;
@@ -111,7 +108,6 @@ export class DiceRenderer {
     }
   }
 
-  /* Orbit the sun gently for shifting gleams on metallic surfaces */
   updateLightOrbit(elapsed: number): void {
     if (!this.sun) return;
     const angle = (elapsed / 60) * Math.PI * 2;
@@ -158,8 +154,7 @@ export class DiceRenderer {
     });
   }
 
-  /* Push a new metalness onto the spinner and every live die (custom-theme edits).
-     metalness is a uniform, so no needsUpdate — that would force a shader recompile (stall). */
+  /* metalness is a uniform: no needsUpdate, which forces a shader recompile */
   updateMetalness(metalness: number): void {
     const apply = (mesh: THREE.Mesh | null) => {
       if (!mesh || !Array.isArray(mesh.material)) return;
@@ -174,13 +169,11 @@ export class DiceRenderer {
     }
   }
 
-  /* WebGPU paces frames through the renderer's own loop; a manual rAF desyncs from the
-     device timeline and stutters. Pass null to stop. */
+  /* WebGPU paces frames through the renderer loop; a manual rAF desyncs and stutters. null stops it. */
   setAnimationLoop(cb: ((time: number) => void) | null): void {
     this.renderer.setAnimationLoop(cb);
   }
 
-  /* Refresh the shadow depth pass for the next render (called while dice are in motion). */
   requestShadowUpdate(): void {
     if (this.sun) this.sun.shadow.needsUpdate = true;
   }
@@ -224,7 +217,7 @@ export class DiceRenderer {
     return this.spinnerCube?.position ?? null;
   }
 
-  /* Returns CSS pixel coordinates of the spinner cube on screen */
+  /* CSS px */
   getSpinnerScreenPosition(canvasWidth: number, canvasHeight: number): { x: number; y: number } | null {
     if (!this.spinnerCube) return null;
     const pos = this.spinnerCube.position.clone();
@@ -245,8 +238,7 @@ export class DiceRenderer {
     return cube;
   }
 
-  /* Create or retarget the shared die material set. transparent: true from birth so the
-     fade-out never flips blend state — in WebGPU that's a whole new pipeline compile. */
+  /* transparent from birth so the fade never flips blend state, a new pipeline compile in WebGPU */
   setDieFaceMaps(faceMaps: Array<{ color: THREE.Texture; bump: THREE.Texture; roughness: THREE.Texture }>): void {
     if (this.dieMaterials) {
       this.dieMaterials.forEach((mat, i) => {
@@ -272,16 +264,15 @@ export class DiceRenderer {
     );
   }
 
-  /* opacity is a plain uniform; setting needsUpdate here would rebuild every pipeline */
+  /* opacity is a plain uniform; needsUpdate here rebuilds every pipeline */
   setDiceOpacity(opacity: number): void {
     if (!this.dieMaterials) return;
     for (const mat of this.dieMaterials) mat.opacity = opacity;
   }
 
-  /* Compile the dice color + shadow pipelines at startup. Without this, the first roll
-     stalls mid-tumble on an on-demand pipeline build ("shader compilation stutter"). */
+  /* Without this the first roll stalls mid-tumble on an on-demand pipeline build */
   warmDiePipelines(): void {
-    /* Pre-roll only: the opacity dance below would clobber live dice mid-fade */
+    /* Pre-roll only: the opacity dance below clobbers live dice mid-fade */
     if (!this.dieMaterials || this.disposed || this.cubes.length > 0) return;
     const die = new THREE.Mesh(this.dieGeometry, [...this.dieMaterials]);
     die.castShadow = true;
@@ -300,8 +291,7 @@ export class DiceRenderer {
   }
 
   createDie(): THREE.Mesh {
-    /* Each die gets its own copy of the array (not the materials) so fixDieResults can
-       reorder faces per die while every die still shares the same compiled pipelines. */
+    /* Per-die array copy (not materials), so fixDieResults reorders faces while pipelines stay shared */
     const materials = this.dieMaterials ? [...this.dieMaterials] : [];
     const die = new THREE.Mesh(this.dieGeometry, materials);
     die.castShadow = true;
@@ -338,7 +328,7 @@ export class DiceRenderer {
   }
 
   private disposeMesh(mesh: THREE.Mesh): void {
-    /* Shared die geometry/materials outlive individual meshes; disposed once in dispose() */
+    /* Shared geometry and materials are disposed once, in dispose() */
     if (mesh.geometry !== this.dieGeometry) mesh.geometry.dispose();
     const mat = mesh.material;
     if (Array.isArray(mat)) {

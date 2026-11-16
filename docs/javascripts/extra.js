@@ -29,7 +29,7 @@ window.Coterie = window.Coterie || {};
 window.Coterie.theme = window.Coterie.theme || {};
 window.Coterie.batthew = window.Coterie.batthew || {};
 
-/* Guarded localStorage access for browsers that block storage (e.g. Safari private mode) */
+/* localStorage guard for browsers that block storage (Safari private mode) */
 window.Coterie.storage = {
   get: function(key, fallback) {
     try {
@@ -44,7 +44,7 @@ window.Coterie.storage = {
   }
 };
 
-/* Entity decoding, just in case (Zensical escapes cleanly but better safe) */
+/* Entity decoding */
 (function() {
   'use strict';
 
@@ -176,7 +176,7 @@ window.Coterie.storage = {
   onDocReady(function() { setTimeout(expandCoreSystemsSection, 50); });
 })();
 
-/* Ambient background blobs, injected once (CSS handles the rest) */
+/* Ambient background blobs */
 (function() {
   'use strict';
   if (document.querySelector('.ambient-blob')) return;
@@ -222,7 +222,7 @@ window.Coterie.storage = {
     if (input) input.click();
   }
 
-  /* Night: random blink, sometimes a double */
+  /* Night blink */
   function doBlink() {
     if (!btn) return;
     const eyes = btn.querySelectorAll('.eye-toggle__eye--1, .eye-toggle__eye--2');
@@ -257,7 +257,7 @@ window.Coterie.storage = {
     }, 3000 + Math.random() * 5000);
   }
 
-  /* Abyss: three-cup shuffle on the eye positions */
+  /* Abyss position shuffle */
   function scheduleRotation() {
     if (!btn) return;
     btn.setAttribute('data-rotation', '0');
@@ -839,7 +839,6 @@ window.Coterie.isTypingContext = function() {
       footerLink.click();
       return;
     }
-    /* Fallback to <link rel> if footer buttons aren't present */
     const rel = direction === 1 ? 'next' : 'prev';
     const link = document.querySelector(`link[rel="${rel}"]`);
     if (!link) return;
@@ -860,7 +859,6 @@ window.Coterie.isTypingContext = function() {
 
     const scrollTop = window.scrollY + headerH;
 
-    /* At page boundary, jump to next/prev page */
     if (direction === 1 && window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 10) {
       followPageLink(direction); return;
     }
@@ -868,7 +866,6 @@ window.Coterie.isTypingContext = function() {
       followPageLink(direction); return;
     }
 
-    /* Walk headings in the given direction */
     const start = direction === 1 ? 0 : headings.length - 1;
     const end   = direction === 1 ? headings.length : -1;
     const threshold = direction === 1 ? 10 : -30;
@@ -1088,7 +1085,6 @@ window.Coterie.isTypingContext = function() {
       audioEl.addEventListener('error', stopPlayback);
     }
 
-    /* Toggle off if same button clicked while playing */
     if (btn === activeBtn && !audioEl.paused) {
       stopPlayback();
       return;
@@ -1150,8 +1146,7 @@ window.Coterie.isTypingContext = function() {
     title.insertAdjacentElement('afterend', wrap);
   }
 
-  /* The CTA hugs the title, so the title must track the VISIBLE topic's width; an explicit
-     px width also gives the swap a real transition endpoint (auto doesn't animate) */
+  /* The title tracks the visible topic's width; a px width also gives the swap a transition endpoint (auto doesn't animate) */
   const wide = window.matchMedia('(min-width: 720px)');
 
   function syncTitleWidth() {

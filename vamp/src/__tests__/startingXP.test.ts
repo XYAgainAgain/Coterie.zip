@@ -10,7 +10,7 @@ describe('startingXPPool', () => {
   it('grants BP × 2 with a floor of BP 1', () => {
     expect(startingXPPool(base({ bp: 3 }))).toBe(6);
     expect(startingXPPool(base({ bp: 1 }))).toBe(2);
-    expect(startingXPPool(base({ bp: 0 }))).toBe(2); // max(1, bp)
+    expect(startingXPPool(base({ bp: 0 }))).toBe(2);
   });
 
   it('adds Flaw, Folkloric Bane, and Both-Bane gains', () => {

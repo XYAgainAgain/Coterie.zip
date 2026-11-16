@@ -12,8 +12,7 @@ import { auth } from '../firebase';
 let prompting = false;
 const ceremonyTick = signal(0);
 
-/* Invisible host on the owner sheet. One signal gate covers all four triggers: creation
-   end (guideActive off), code entry/sheet load (loadCoterie), and mid-session claims. */
+/* One signal gate covers every trigger: creation end, code entry or sheet load, and mid-session claims */
 export function ConsentCeremony() {
   useSignalEffect(() => {
     void ceremonyTick.value;
@@ -21,13 +20,11 @@ export function ConsentCeremony() {
     const charId = activeCharacterId.value;
     if (!charId || !stUid || prompting) return;
 
-    /* Your own characters consent to you silently: no ceremony, but the stConsent field
-       still lands so tallies and the eventual dashboard treat them like everyone else. */
+    /* Your own characters consent silently, but stConsent still lands so tallies treat them like the rest */
     if (stUid === auth.currentUser?.uid) {
       if (!needsConsentDecision(activeStConsent.value, stUid)) return;
       prompting = true;
-      /* No tick bump on failure: a rejected write would otherwise retry in a tight loop.
-         Success re-runs the effect via the consent signal; failure waits for a new trigger. */
+      /* No tick bump on failure, or a rejected write retries in a tight loop; success re-runs via the consent signal */
       setStConsent(charId, stUid)
         .catch(() => {})
         .finally(() => { prompting = false; });
@@ -40,13 +37,12 @@ export function ConsentCeremony() {
     prompting = true;
     (async () => {
       try {
-        /* Escape/backdrop dismissal counts as a decline; the Coterie-tab row is the undo. */
+        /* Escape or backdrop dismissal declines; the Coterie-tab row is the undo */
         const approved = await vampConfirm(
           <>Someone has claimed the <strong>Storyteller&rsquo;s</strong> seat for your Coterie. Approving opens your whole character sheet to them; everything <em>except</em> your private notes. Is this your Storyteller?</>,
           { title: 'A Storyteller Rises', confirmLabel: "YEP THAT'S THEM", cancelLabel: 'NOPE, WRONG HAVEN' },
         );
-        /* The table may have shifted mid-dialog (kick, step-down, character switch);
-           only persist a decision that still describes the current ST. */
+        /* The table can shift mid-dialog (kick, step-down, character switch); persist only for the current ST */
         if (coterieState.value.storytellerUid !== stUid || activeCharacterId.value !== charId) return;
         if (approved) await setStConsent(charId, stUid);
         else await setStDeclined(charId, stUid);

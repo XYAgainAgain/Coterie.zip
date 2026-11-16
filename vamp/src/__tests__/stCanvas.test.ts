@@ -16,7 +16,6 @@ const at = (id: string, col: number, row: number, colSpan: number, rowSpan: numb
 
 const min = (t: StTile): StTile => ({ ...t, min: true });
 
-/* True when no two tiles share any cell (the packing contract). */
 function noOverlap(tiles: StTile[], cols: number): boolean {
   const occ = new Set<string>();
   for (const t of tiles) {
@@ -34,15 +33,15 @@ function noOverlap(tiles: StTile[], cols: number): boolean {
 
 describe('span clamping', () => {
   it('clamps a column span into the tile min and the grid width', () => {
-    expect(clampColSpan('clocks', 99, GRID_COLS)).toBe(12); // grid ceiling
-    expect(clampColSpan('clocks', 1, GRID_COLS)).toBe(3);   // clocks min is 3
-    expect(clampColSpan('rolllog', 1, GRID_COLS)).toBe(2);  // rolllog min tightened to 2
-    expect(clampColSpan('notes', 1, GRID_COLS)).toBe(2);    // notes min is 2
+    expect(clampColSpan('clocks', 99, GRID_COLS)).toBe(12);
+    expect(clampColSpan('clocks', 1, GRID_COLS)).toBe(3);
+    expect(clampColSpan('rolllog', 1, GRID_COLS)).toBe(2);
+    expect(clampColSpan('notes', 1, GRID_COLS)).toBe(2);
   });
 
   it('caps a tile min at the grid width in the narrow reflow', () => {
     expect(minColSpanFor('clocks', GRID_COLS_NARROW)).toBe(3);
-    expect(minColSpanFor('clocks', 2)).toBe(2); // min would be 3, but grid is only 2
+    expect(minColSpanFor('clocks', 2)).toBe(2);
     expect(clampColSpan('clocks', 8, GRID_COLS_NARROW)).toBe(8);
   });
 
@@ -61,7 +60,7 @@ describe('packLayout (seed + reflow only)', () => {
     expect(byId.prompts).toMatchObject({ col: 1, row: 1 });
     expect(byId.notes).toMatchObject({ col: 5, row: 1 });
     expect(byId.haven).toMatchObject({ col: 9, row: 1 });
-    expect(byId.clocks.row).toBe(2); // no room left on row 1 for an 8-wide tile
+    expect(byId.clocks.row).toBe(2);
   });
 
   it('backfills a gap a wider tile leaves (dense fill)', () => {
@@ -93,24 +92,24 @@ describe('add / remove / singletons + notes', () => {
   });
 
   it('adds a removed tile back into the first free anchor, keeping others put', () => {
-    const layout = removeTile(defaultLayout(), 'haven', GRID_COLS);
+    const layout = removeTile(defaultLayout(), 'haven');
     expect(addableTypes(layout)).toEqual(['haven', 'initiative', 'debts', 'rolllog', 'quickref']);
     const back = addTile(layout, 'haven', GRID_COLS);
     expect(back.filter(t => t.id === 'haven')).toHaveLength(1);
     expect(noOverlap(back, GRID_COLS)).toBe(true);
-    const again = addTile(back, 'haven', GRID_COLS); // already present
-    expect(again).toBe(back); // unchanged reference
+    const again = addTile(back, 'haven', GRID_COLS);
+    expect(again).toBe(back);
   });
 
   it('removing a missing id is a no-op by reference', () => {
     const layout = defaultLayout();
-    expect(removeTile(layout, 'ghost', GRID_COLS)).toBe(layout);
+    expect(removeTile(layout, 'ghost')).toBe(layout);
   });
 
   it('remove keeps the surviving anchors untouched (no repack)', () => {
     const layout = defaultLayout();
     const notes = layout.find(t => t.id === 'notes:default')!;
-    const without = removeTile(layout, 'clocks', GRID_COLS);
+    const without = removeTile(layout, 'clocks');
     expect(without.find(t => t.id === 'notes:default')).toMatchObject({ col: notes.col, row: notes.row });
   });
 });
@@ -118,17 +117,17 @@ describe('add / remove / singletons + notes', () => {
 describe('overlaps + fitsAt', () => {
   it('detects a shared cell and clears adjacency', () => {
     expect(overlaps(at('a', 1, 1, 2, 2), at('b', 2, 2, 2, 2))).toBe(true);
-    expect(overlaps(at('a', 1, 1, 2, 2), at('b', 3, 1, 2, 2))).toBe(false); // side by side
-    expect(overlaps(at('a', 1, 1, 2, 2), at('b', 1, 3, 2, 2))).toBe(false); // stacked
+    expect(overlaps(at('a', 1, 1, 2, 2), at('b', 3, 1, 2, 2))).toBe(false);
+    expect(overlaps(at('a', 1, 1, 2, 2), at('b', 1, 3, 2, 2))).toBe(false);
   });
 
   const L = [at('a', 1, 1, 3, 2), at('b', 5, 1, 3, 2)];
 
   it('fits an empty anchor and rejects an occupied or out-of-bounds one', () => {
-    expect(fitsAt(L, 'a', 8, 3, GRID_COLS)).toBe(true);   // open ground
-    expect(fitsAt(L, 'a', 4, 1, GRID_COLS)).toBe(false);  // overlaps b
-    expect(fitsAt(L, 'a', 11, 1, GRID_COLS)).toBe(false); // spills past col 12
-    expect(fitsAt(L, 'ghost', 1, 1, GRID_COLS)).toBe(false); // unknown id
+    expect(fitsAt(L, 'a', 8, 3, GRID_COLS)).toBe(true);
+    expect(fitsAt(L, 'a', 4, 1, GRID_COLS)).toBe(false);
+    expect(fitsAt(L, 'a', 11, 1, GRID_COLS)).toBe(false);
+    expect(fitsAt(L, 'ghost', 1, 1, GRID_COLS)).toBe(false);
   });
 });
 
@@ -146,7 +145,7 @@ describe('moveTile (free placement)', () => {
   });
 
   it('clamps the column so a wide tile never spills off the grid', () => {
-    const moved = moveTile(L, 'a', 20, 3, GRID_COLS); // clamps to col 10 (12 - 3 + 1)
+    const moved = moveTile(L, 'a', 20, 3, GRID_COLS);
     expect(moved.find(t => t.id === 'a')).toMatchObject({ col: 10, row: 3 });
   });
 
@@ -159,8 +158,8 @@ describe('resizeTile (collision-clamped)', () => {
   const L = [at('a', 1, 1, 3, 2), at('b', 5, 1, 3, 2)];
 
   it('clamps a horizontal grow so it stops at the neighbour', () => {
-    const resized = resizeTile(L, 'a', 5, 2, GRID_COLS); // wants 5 wide, b blocks at col 5
-    expect(resized.find(t => t.id === 'a')!.colSpan).toBe(4); // grows to the wall, not past
+    const resized = resizeTile(L, 'a', 5, 2, GRID_COLS);
+    expect(resized.find(t => t.id === 'a')!.colSpan).toBe(4);
     expect(noOverlap(resized, GRID_COLS)).toBe(true);
   });
 
@@ -173,7 +172,7 @@ describe('resizeTile (collision-clamped)', () => {
 
 describe('layoutRows (canvas sizer)', () => {
   it('reports the lowest occupied row edge', () => {
-    expect(layoutRows([at('a', 1, 1, 3, 2), at('b', 5, 3, 3, 4)])).toBe(6); // b: row 3 + span 4 - 1
+    expect(layoutRows([at('a', 1, 1, 3, 2), at('b', 5, 3, 3, 4)])).toBe(6);
     expect(layoutRows([])).toBe(0);
   });
 
@@ -192,30 +191,36 @@ describe('minimize (header-row footprint)', () => {
     const L = [at('a', 1, 1, 3, 3), at('b', 5, 1, 3, 2)];
     const minned = toggleMinimize(L, 'a', GRID_COLS);
     expect(minned.find(t => t.id === 'a')).toEqual({ id: 'a', col: 1, row: 1, colSpan: 3, rowSpan: 3, min: true });
-    expect(minned.find(t => t.id === 'b')).toBe(L[1]); // neighbour untouched by reference
+    expect(minned.find(t => t.id === 'b')).toBe(L[1]);
 
     const restored = toggleMinimize(minned, 'a', GRID_COLS);
     const a = restored.find(t => t.id === 'a')!;
     expect(a).toEqual({ id: 'a', col: 1, row: 1, colSpan: 3, rowSpan: 3 });
-    expect('min' in a).toBe(false); // clean round-trip, span preserved for restore
+    expect('min' in a).toBe(false);
   });
 
   it('relocates on restore when a tile moved into the vacated rows', () => {
-    // B parks directly under A's collapsed header, inside A's original footprint
     const L = [min(at('a', 1, 1, 3, 4)), at('b', 1, 2, 3, 2)];
     const restored = toggleMinimize(L, 'a', GRID_COLS);
     const a = restored.find(t => t.id === 'a')!;
     const b = restored.find(t => t.id === 'b')!;
     expect('min' in a).toBe(false);
-    expect(a.rowSpan).toBe(4); // span survives relocation
-    expect(overlaps(a, b)).toBe(false); // never restores into an occupied rect
+    expect(a.rowSpan).toBe(4);
+    expect(overlaps(a, b)).toBe(false);
+  });
+
+  it('clamps an oversize stored span to the grid on restore', () => {
+    const L = [min(at('a', 1, 1, 20, 2)), at('b', 1, 2, 3, 2)];
+    const a = toggleMinimize(L, 'a', GRID_COLS).find(t => t.id === 'a')!;
+    expect(a.colSpan).toBe(GRID_COLS);
+    expect(overlaps(a, L[1])).toBe(false);
   });
 
   it('does not overlap a tile sitting in the rows it visually spanned', () => {
     const a = min(at('a', 1, 1, 3, 4));
-    const b = at('b', 1, 2, 3, 2); // directly under A's collapsed header row
+    const b = at('b', 1, 2, 3, 2);
     expect(overlaps(a, b)).toBe(false);
-    expect(overlaps(at('a', 1, 1, 3, 4), b)).toBe(true); // full-height A would collide
+    expect(overlaps(at('a', 1, 1, 3, 4), b)).toBe(true);
   });
 
   it('lets another tile move into a minimized tile\'s freed rows', () => {
@@ -270,7 +275,7 @@ describe('addTileInstance (multi-instance notes)', () => {
     layout = addTileInstance(layout, 'notes', 'notes:b', GRID_COLS);
     expect(layout.map(t => t.id)).toEqual(['notes:a', 'notes:b']);
     expect(noOverlap(layout, GRID_COLS)).toBe(true);
-    expect(addTileInstance(layout, 'notes', 'notes:a', GRID_COLS)).toBe(layout); // duplicate no-op
+    expect(addTileInstance(layout, 'notes', 'notes:a', GRID_COLS)).toBe(layout);
   });
 });
 

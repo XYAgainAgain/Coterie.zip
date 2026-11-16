@@ -17,11 +17,10 @@ const POSITION_LABEL: Record<Position, string> = {
   custom: 'Custom',
 };
 
-/* Cached eye element refs — avoids querySelectorAll on every blink/rotation tick */
 let cachedBlinkEyes: NodeListOf<Element> | null = null;
 
 function getBlinkEyes(btn: HTMLButtonElement): NodeListOf<Element> {
-  /* All eye images; the hidden ones (opacity 0 in some layouts) just don't show the flicker. */
+  /* Hidden eyes (opacity 0 in some layouts) just don't show the flicker */
   if (!cachedBlinkEyes || !cachedBlinkEyes[0]?.parentNode) {
     cachedBlinkEyes = btn.querySelectorAll('.eye-toggle__eye');
   }
@@ -33,8 +32,7 @@ export function EyeToggle() {
   const blinkTid = useRef<number | null>(null);
   const rotateTid = useRef<number | null>(null);
 
-  /* On /st the eye acts on the per-Coterie theme (always "active" when one is set); on a sheet
-     it acts on the character's custom palette. Off both, it cycles the three device themes. */
+  /* /st acts on the Coterie theme, a sheet on the character's palette; elsewhere it cycles device themes */
   const stMode = stDashboardActive.value;
   const customTheme = stMode ? stState.value.theme : character.value.customTheme;
   const hasCustom = stMode ? !!customTheme : (!!customTheme && !!activeCharacterId.value && !viewingOtherSheet.value);
@@ -86,8 +84,7 @@ export function EyeToggle() {
   function startBehavior() {
     stopTimers();
     if (isCustom) {
-      /* Keep the abyss 3-eye shuffle on abyss-based customs; run the blink timer when chosen.
-         The chosen glow is pure CSS (eye-anim-* class). */
+      /* Abyss-based customs keep the 3-eye shuffle; the chosen glow is pure CSS (eye-anim-*) */
       if (customTheme?.base === 'abyss') scheduleRotation();
       if (eyeAnim === 'blink') scheduleBlink();
       return;

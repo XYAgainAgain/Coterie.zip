@@ -209,8 +209,7 @@ export interface HavenFeatures {
   positiveOptions: string[];
   negativeCount: number;
   negativeOptions: string[];
-  // aggregate=true (Uncategorizable): options are the pooled union of all other
-  // types; notes hold the "invent your own" guidance. Both null for normal types.
+  // Uncategorizable: options pool every other type's; the notes are null for normal types
   aggregate: boolean;
   positiveNote: string | null;
   negativeNote: string | null;
@@ -315,8 +314,7 @@ export interface SnippetEntry {
   snippet: string;
 }
 
-/* Item Tag catalog (Corebook Appendix B), source of truth for the Possessions
-   tab's tooltips and tag autocomplete. Distinct from Power.tags (Discipline tags). */
+/* Corebook Appendix B; distinct from Power.tags (Discipline tags) */
 export interface ItemTag {
   name: string;
   categories: string[];
@@ -332,10 +330,7 @@ export const ITEM_TYPES: ItemType[] = [
   'Tech', 'Artifact', 'Intel', 'Structure', 'Miscellaneous',
 ];
 
-/* A single tag on an item. `base` matches an ItemTag `name`, or the reserved
-   'Range' (dedicated picker) / '__custom__' (player-authored) sentinels.
-   `param` fills a template slot (N-Harm '3', Range 'Close-Far', Recharge-X 'Dawn',
-   [Trespasser]-Warded 'Ghoul'). `custom` carries the label + tooltip when base is custom. */
+/* base is an ItemTag name or the 'Range'/'__custom__' sentinel; param fills a template slot (N-Harm '3') */
 export interface TagRef {
   base: string;
   param?: string;
@@ -346,19 +341,18 @@ export interface Item {
   id: string;
   name: string;
   type: ItemType;
-  tags: TagRef[];          /* stored in player order; display re-orders templates only */
+  tags: TagRef[];          /* player order; display re-orders templates only */
   description: string;     /* free text, never rules-critical */
-  qty: number;             /* default 1 */
+  qty: number;
   equipped: boolean;
   isContainer: boolean;
-  containerId: string | null; /* null = carried loose, 'stash', 'haven', or another Item.id */
+  containerId: string | null; /* null = carried loose; else 'stash', 'haven', or an Item.id */
 }
 
-/* A pending hand-off in the Coterie doc's giftQueue. The sender pre-rolls verb +
-   display name so every client renders an identical toast. */
+/* The sender pre-rolls verb and display name so every client renders the same toast */
 export interface Gift {
-  id: string;              /* claim key (uuid); the claimed item adopts it for idempotency */
-  item: Item;              /* full payload; containerId reset to null on claim */
+  id: string;              /* the claimed item adopts it for idempotency */
+  item: Item;              /* containerId resets to null on claim */
   fromCharacterId: string;
   fromDisplayName: string;
   toCharacterId: string;
@@ -371,8 +365,7 @@ export interface PrereqOption {
   name: string;
 }
 
-/* Every entry must hold, and an anyOf holds when any one option does. A condition is
-   fictional (a nightly rite, who's present), so it never gates learning. */
+/* An anyOf holds when any option does; a condition is fictional, so it never gates learning */
 export type Prerequisite =
   | { type: 'anyOf'; options: PrereqOption[] }
   | { type: 'condition'; text: string };

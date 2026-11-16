@@ -1,8 +1,7 @@
 import { idbGet, idbPut } from '../state/idb';
 import { loadAllGameData, clearFetchCache, getCachedGeneratedAt, type GameData } from '../data/loader';
 
-/* Bump on GameData shape changes so stale bundles (e.g. missing itemTags) are discarded,
-   not surfaced as undefined on first paint before the generatedAt refresh lands. */
+/* Bump on GameData shape changes so stale bundles are discarded, not painted with undefined fields */
 const BUNDLE_VERSION = 2;
 const IDB_KEY = `game-data-bundle-v${BUNDLE_VERSION}`;
 

@@ -1,5 +1,4 @@
-/* Storyteller-side Haven writes: transactional edits to the Coterie doc's shared havenItems,
-   distinct from persistence.ts's member-facing versions since the ST isn't a member. Permission denial (rules pending, or ST status lost) is graceful: catch, warn, toast. */
+/* ST-side Haven writes, apart from persistence.ts's because the ST isn't a member. Denial is caught, warned, and toasted. */
 import { doc, runTransaction, serverTimestamp, FirestoreError } from 'firebase/firestore';
 import { db } from '../firebase';
 import { activeCoterie } from './persistence';
@@ -11,8 +10,7 @@ import type { CoterieMember } from './coterie';
 
 const DENIED_MSG = 'Haven change denied: rules deploy pending, or you are no longer the Storyteller.';
 
-/* One toast per burst: the item editor fires debounced writes per field, so without this a
-   single edit would stack several identical denial toasts. */
+/* One denial toast per burst of debounced per-field writes */
 let lastDeniedToast = 0;
 function onDenied(err: unknown): void {
   console.warn('[stHaven] write denied (rules pending, or ST status lost):', err);
@@ -55,8 +53,7 @@ export function stUpdateHavenItem(id: string, patch: Partial<Omit<Item, 'id'>>):
   return withCoterieHaven(haven => haven.map(i => (i.id === id ? { ...i, ...patch } : i)));
 }
 
-/* Remove a Haven item, spilling any children up to its own container so nested contents are
-   never orphaned (mirrors the member-side removeHavenItem behavior). */
+/* Children spill up to its container (mirrors the member-side removeHavenItem) */
 export function stRemoveHavenItem(id: string): Promise<boolean> {
   return withCoterieHaven(haven => {
     const target = haven.find(i => i.id === id);
@@ -72,9 +69,7 @@ export function stAdjustHavenItemQty(id: string, delta: number): Promise<boolean
   return withCoterieHaven(haven => haven.map(i => (i.id === id ? { ...i, qty: Math.max(1, i.qty + delta) } : i)));
 }
 
-/* Set a PC's table-owned Initiative from the ST Initiative ladder (members-array transaction,
-   field-scoped write allowed by the staged rules). null clears it. Denial is graceful and
-   quiet: Initiative is low-stakes, so a permission error just logs. */
+/* null clears it. Denial only logs: Initiative is low-stakes. */
 export async function stSetMemberInitiative(characterId: string, value: number | null): Promise<boolean> {
   const coterieId = activeCoterie.value;
   if (!coterieId) return false;
@@ -103,8 +98,8 @@ export async function stSetMemberInitiative(characterId: string, value: number |
   }
 }
 
-/* Sends a Haven item to a member's gift queue like the sheet's "Move to…", but ST-sourced:
-   leaves havenItems and lands in giftQueue in ONE transaction, so it can't vanish; a sent container's children spill up to its parent so nested contents survive. */
+/* Leaves havenItems and lands in giftQueue in ONE transaction, so it can't vanish;
+   a sent container's children spill up to its parent. */
 export async function stGiftHavenItem(itemId: string, toCharacterId: string, recipientName: string): Promise<boolean> {
   const coterieId = activeCoterie.value;
   if (!coterieId) return false;

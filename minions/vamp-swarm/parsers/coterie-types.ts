@@ -8,8 +8,7 @@ const SOURCE = 'docs/your-coterie/coterie-types.md';
 
 type HavenFeatures = CoterieType['havenFeatures'];
 
-// Uncategorizable reuses the **Pick N X:** skeleton but fills it with a
-// freeform sentence, so it's branched separately to dodge the comma splitter.
+// Uncategorizable fills the **Pick N X:** skeleton with a freeform sentence, so it skips the comma splitter.
 const UNCATEGORIZABLE = 'The Uncategorizable';
 
 function parseFeatureList(section: Section, ctx: string): HavenFeatures {
@@ -57,7 +56,7 @@ function parseFeatureList(section: Section, ctx: string): HavenFeatures {
   };
 }
 
-// Option pools left empty here; backfilled from every other type post-parse.
+// Option pools are backfilled from every other type after the parse.
 function parseAggregateFeatures(section: Section, ctx: string): HavenFeatures {
   let positiveCount = 0;
   let negativeCount = 0;
@@ -99,7 +98,7 @@ function parseAggregateFeatures(section: Section, ctx: string): HavenFeatures {
   };
 }
 
-// Dedupe and alphabetize for a predictable dropdown order.
+// Alphabetized for a predictable dropdown order
 function dedupe(values: string[]): string[] {
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
 }

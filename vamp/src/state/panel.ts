@@ -19,14 +19,11 @@ export const activeContentTab = signal<ContentTab>('vitals');
 
 export const scrollToMove = signal<string | null>(null);
 
-/* Rules-tab deep link: the Coterie "More Info" pill opens a section and pulses a paragraph.
-   Bumping rulesPulse re-fires the highlight even when the section is already open. */
+/* Bumping rulesPulse re-fires the highlight even when the section is already open */
 export const rulesOpenSection = signal<string | null>(null);
 export const rulesPulse = signal(0);
 
-/* Split view is device-tier state: persisted in localStorage (same rule as state/settings.ts),
-   never the character doc — a ratio drag fed through the autosave debounce would spray
-   Firestore writes. Pane A reuses activeContentTab; only pane B gets its own signal. */
+/* Split view lives in localStorage, never the character doc: a ratio drag through autosave would spray Firestore writes */
 
 function readLS(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
@@ -49,7 +46,7 @@ const storedMode = readLS('vamp-split-mode');
 
 export const splitMode = signal<SplitMode>(
   storedMode === 'reflowing' || storedMode === 'split-button' ? storedMode
-    /* pre-mode releases stored a boolean under vamp-split-active */
+    /* older releases stored a boolean under vamp-split-active */
     : readLS('vamp-split-active') === 'true' ? 'reflowing' : 'off',
 );
 export const splitViewActive = computed(() => splitMode.value !== 'off');
@@ -62,13 +59,10 @@ effect(() => { writeLS('vamp-split-mode', splitMode.value); });
 effect(() => { writeLS('vamp-split-tab-b', splitRightTab.value); });
 effect(() => { writeLS('vamp-split-ratio', String(splitRatio.value)); });
 
-/* The mode a maximize left; the next cycle press returns to it. Session-only, and any
-   path that turns split back on forgets it, so the cycle never surprises later. */
+/* The mode a maximize left, for the next cycle press; turning split on any other way forgets it */
 export const splitRestoreMode = signal<SplitMode | null>(null);
 effect(() => { if (splitMode.value !== 'off') splitRestoreMode.value = null; });
 
-/* The split button walks off → reflowing → split-button → off, except after a maximize,
-   when it returns to the mode that was left. */
 export function cycleSplit() {
   const next = splitRestoreMode.value
     ?? SPLIT_MODES[(SPLIT_MODES.indexOf(splitMode.value) + 1) % SPLIT_MODES.length];
@@ -78,8 +72,7 @@ export function cycleSplit() {
   splitMode.value = next;
 }
 
-/* Both panes as a click sequence found them. A double-click's first click has already
-   moved a pane by the time it maximizes, so maximize restores pane B from here. */
+/* A double-click's first click has already moved a pane, so maximize restores pane B from here */
 let panesBeforeClick: { a: ContentTab; b: ContentTab } | null = null;
 
 export function clickPaneTab(pane: 'a' | 'b', tab: ContentTab, clickCount: number) {
@@ -104,8 +97,7 @@ export function exitSplit() {
   splitRestoreMode.value = null;
 }
 
-/* Reflowing panes never show the same tab: picking the other pane's tab swaps them.
-   Split-button mode allows it — same tab in both halves renders merged (unsplit). */
+/* Reflowing panes swap rather than show the same tab; split-button renders same-tab halves merged */
 export function setPaneTab(pane: 'a' | 'b', tab: ContentTab) {
   if (pane === 'a') {
     if (splitMode.value === 'reflowing' && splitRightTab.value === tab) {
@@ -125,7 +117,7 @@ export function switchTab(tab: RPanelTab) {
 }
 
 export function switchContentTab(tab: ContentTab) {
-  /* Already visible in pane B? Don't yank pane A too. */
+  /* Already in pane B: leave pane A alone */
   if (splitViewActive.value && splitRightTab.value === tab) return;
   setPaneTab('a', tab);
 }

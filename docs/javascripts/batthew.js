@@ -4,8 +4,7 @@
   window.Coterie = window.Coterie || {};
   window.Coterie.batthew = window.Coterie.batthew || {};
 
-  /* On SPA re-execution: re-attach bats if Zensical removed them during content swap.
-     MutationObserver catches ALL removal methods (some nav types skip document$). */
+  /* Re-attach bats if Zensical removed them in an SPA swap; the observer catches nav types that skip document$ */
   if (window.Coterie.batthew._init) {
     if (!window.Coterie.batthew._reattach) {
       window.Coterie.batthew._reattach = true;
@@ -32,8 +31,6 @@
     LEAVE_GRACE_MS: 200,
     GRAB3_SETTLE_MS: 1000,
     WANDER_COOLDOWN: 2000,
-    AUTO_ROOST_MIN: 20000,
-    AUTO_ROOST_MAX: 40000,
     DASH_COOLDOWN: 5000,
     TIER_DECAY_MS: 300000,
     FEED_TIME_MIN: 7000,
@@ -126,8 +123,7 @@
   let lastDismiss = 0;
   let roosts = [];
 
-  /* bats[0] is always the primary Batthew; clones follow. feeders holds the (max 2)
-     bats currently latched on the cursor, in slot order (0 = left, 1 = right). */
+  /* bats[0] is the primary; feeders holds the (max 2) cursor-latched bats in slot order (0 = left, 1 = right) */
   const bats = [];
   const feeders = [];
 
@@ -178,7 +174,6 @@
     const w = window.innerWidth;
 
     addRoost('.md-header__source', 'hang-left');
-    /* Spot count scales with the swarm so 15 bats aren't brawling over 4 perches */
     const spots = Math.max(2, bats.length);
     for (let i = 0; i < spots; i++) {
       roosts.push({ x: DISPLAY.DW + Math.random() * (w - DISPLAY.DW * 3), y: hdrBottom });
@@ -199,8 +194,7 @@
     return null;
   }
 
-  /* Spec ruling: bats never share a roost. Arrival at an occupied spot flushes the
-     sitter into the air and a coin toss decides who gets to settle there. */
+  /* Bats never share a roost: arrival flushes the sitter and a coin toss decides who settles */
   function contestRoost(spot, arriver, sitter) {
     sitter.flush();
     if (Math.random() < 0.5) {
@@ -247,7 +241,6 @@
         const first = Math.random() < 0.5;
         const winner = first ? bats[i] : bats[j];
         const loser = first ? bats[j] : bats[i];
-        /* Winner holds its ground while the loser's HIT scatters the bystanders */
         scrapWinner = winner;
         winner.scrapLunge(loser.getX(), loser.getY());
         loser.pokeHit();
@@ -297,8 +290,7 @@
     let roostTarget = null;
     let firstRoost = !isClone;
     let destroyed = false;
-    /* Personal desync: unique wobble phase + a slowly circling wait-your-turn orbit slot,
-       so a thirsty crowd never syncs up and stacks on one pixel. */
+    /* Per-bat wobble phase and orbit slot, so a thirsty crowd never stacks on one pixel */
     const wobblePhase = Math.random() * Math.PI * 2;
     let orbitAngle = Math.random() * Math.PI * 2;
     const orbitDir = Math.random() < 0.5 ? -1 : 1;
@@ -429,7 +421,7 @@
           break;
         case 'death1':
         case 'death2':
-          /* Reversed death1 = spawn-in, then fly to roost */
+          /* Reversed death1 is the spawn-in */
           if (animReverse) { flyToRoost(); break; }
           if (dismissing) { hideBat(); break; }
           fading = true;
@@ -483,8 +475,7 @@
           setAnim('move1');
           boredStart = performance.now();
           scheduleEchoFly();
-          /* Clones sometimes fall in behind the primary for a few seconds of formation
-             flying. Always reset first so an interrupted follow can't resume unrolled. */
+          /* Reset first so an interrupted follow can't resume unrolled */
           followUntil = 0;
           if (isClone && Math.random() < 0.25 && primary) {
             const ps = primary.getState();
@@ -568,8 +559,7 @@
           }
           if (cSpeed >= 2) boredStart = now;
 
-          /* Both drinking slots taken: circle the cursor at a personal radius instead of
-             piling onto the center point; dive back in the moment a slot frees. */
+          /* Both slots taken: circle at a personal radius until one frees */
           let ox = 0, oy = 0;
           if (feeders.length >= SWARM.FEED_SLOTS) {
             orbitAngle += orbitDir * dt * 0.0004;
@@ -585,15 +575,12 @@
           stopAllDrips();
           feeders.push(bat);
           setAnim('grab1');
-          /* Swarm bites and meals feed the worldwide counters (deaths stay the primary's:
-             clone deaths are attrition, but their kills juice the K/D — funnier that way) */
+          /* Clone bites and meals count worldwide; only the primary's deaths do */
           if (window.__kdrIncrement) window.__kdrIncrement('bites');
           biteSplash();
         },
         update(dt) {
           jx = jy = 0;
-          /* Two feeders share the wrist: mirrored offsets, always facing each other.
-             A lone feeder drifts back to the usual centered spot. */
           const slot = feeders.indexOf(bat);
           let off = 0;
           if (feeders.length > 1) {
@@ -700,7 +687,6 @@
       }, 3000 + Math.random() * 4000);
     }
 
-    /* Arrival at the target roost: land if free, otherwise flush the sitter and coin-toss */
     function tryLand() {
       const spot = roostTarget;
       const sitter = roostOccupant(spot, bat);
@@ -732,8 +718,7 @@
       }
     }
 
-    /* Sine jitter for natural flight wobble: two overlapping waves per axis.
-       Amplifies when cursor is still (bats can't hover, they flutter harder). */
+    /* Bats can't hover, so the wobble amplifies when the cursor is still */
     function jitter(now, amp) {
       const t = now * 0.001 + wobblePhase;
       let mult = (cSpeed < 2) ? JITTER.HOVER_MULT : 1;
@@ -825,13 +810,12 @@
       else if (!cursorMoving && anim === 'grab3') setAnim('grab2');
     }
 
-    /* Per-bat share of the shared pointer event; globals (mx/my/lastMove) already updated */
+    /* Globals (mx/my/lastMove) are updated before this runs */
     function onCursor(moved) {
       if (state === 'ROOSTING' || state === 'CURIOUS') {
         const dx = mx - px - DISPLAY.DW / 2, dy = my - py - DISPLAY.DH / 2;
         if (Math.sqrt(dx * dx + dy * dy) < DISTANCE.NEAR_ROOST[tier]) {
           if (Date.now() < digestUntil) {
-            /* Post-feed: flutter briefly, don't escalate, re-roost fast */
             enter('FLYING');
           } else {
             tier = Math.min(2, timesDisturbed);
@@ -842,8 +826,7 @@
           return true;
         }
       } else if ((state === 'FLYING' || state === 'GRABBING') && tier > 0) {
-        /* FLYING: threshold prevents hand tremor from resetting convergence.
-           GRABBING: always track; tight follow matters more than stability. */
+        /* FLYING: the threshold keeps hand tremor from resetting convergence; GRABBING always tracks */
         if (moved || state === 'GRABBING') { tx = mx - DISPLAY.DW / 2; ty = my - DISPLAY.DH / 2; }
       }
       return false;
@@ -865,7 +848,6 @@
       });
       const pool = free.length > 0 ? free : roosts;
       let pick = pool[Math.floor(Math.random() * pool.length)];
-      /* Don't re-pick the spot we're sitting on/aiming at when there's a choice */
       if (roostTarget && pool.length > 1) {
         while (pick === roostTarget) pick = pool[Math.floor(Math.random() * pool.length)];
       }
@@ -896,15 +878,14 @@
       setAnim('move1');
     }
 
-    /* Coin-toss loser (or flushed sitter): back into the air, re-roost elsewhere soon */
+    /* Coin-toss loser or flushed sitter */
     function flush() {
       enter('FLYING');
       pickWanderTarget();
       armAutoRoost();
     }
 
-    /* A nearby swat spooks the flock: dash away from the commotion, regroup after.
-       Radius scales with the viewport so 1440p+ screens scatter as readily as 1080p. */
+    /* Radius scales with the viewport so 1440p+ screens scatter as readily as 1080p */
     function spook(cx, cy) {
       if (state !== 'FLYING' && state !== 'ROOSTING' && state !== 'CURIOUS' && state !== 'GRABBING') return;
       const dx = px - cx, dy = py - cy;
@@ -920,7 +901,6 @@
       setTimeout(function () { if (state === 'FLYING' && anim === 'dash' && tier === 0) setAnim('move1'); }, 800);
     }
 
-    /* Scrap winner's bite lunge: face the loser, dash in, settle back to cruising */
     function scrapLunge(x, y) {
       if (state !== 'FLYING') return;
       facingLeft = x < px;
@@ -988,8 +968,7 @@
       setTimeout(syncEnabled, 100);
     }
 
-    /* Arrive-hidden path (bat mode off at load): no dismissal flight, just absent.
-       Events and sprites stay wired so the toggle can summon without a reload. */
+    /* Bat mode off at load: absent, but events and sprites stay wired so the toggle can summon */
     function hideQuiet() {
       el.style.display = 'none';
       state = 'HIDDEN';
@@ -1103,7 +1082,6 @@
         const op = ECHO.FLY_OPACITY[tier];
         emitEchoPulse(bat, op);
         if (tier === 2) {
-          /* Double-chirp: second pulse 100ms after first concludes */
           echoFlyTid = setTimeout(function () {
             if (state === 'FLYING') emitEchoPulse(bat, op);
             scheduleEchoFly();
@@ -1124,7 +1102,7 @@
         wantCurious = false;
         enter('CURIOUS');
       }
-      /* frame === 24 reserved for hunting double-chirp (Phase 2) */
+      /* Frame 24 is reserved for the hunting double-chirp */
       if (state === 'CURIOUS' && anim === 'idle2' && frame >= 19 && echoChance) {
         echoChance = false;
         emitEchoPulse(bat);
@@ -1239,7 +1217,6 @@
     });
   }
 
-  // Random off-screen edge position for fly-in/fly-off
   function randomEdgePosition() {
     const edge = Math.floor(Math.random() * 4);
     const vw = window.innerWidth, vh = window.innerHeight;
@@ -1265,7 +1242,6 @@
     cleanupEchoPulse();
     primary.cleanupForFlight();
     primary.leave();
-    /* Toggle off empties the whole belfry: clones depart alongside the primary */
     bats.slice().forEach(function (b) { if (b.isClone) b.leave(); });
   }
 
@@ -1337,7 +1313,6 @@
     return true;
   }
 
-  /* One B press releases a small flock, staggered so they stream in from the edges */
   function spawnBurst() {
     const n = SWARM.BURST_MIN + Math.floor(Math.random() * (SWARM.BURST_MAX - SWARM.BURST_MIN + 1));
     for (let i = 0; i < n; i++) {
@@ -1443,7 +1418,6 @@
           if (s === 'FLYING' || s === 'GRABBING') b.flyToRoost();
         });
       } else {
-        // Resume loop when page becomes visible again
         if (enabled && !reduced) startLoop();
       }
     });
@@ -1465,8 +1439,7 @@
     window.matchMedia('(prefers-reduced-motion: reduce)')
       .addEventListener('change', checkReduced);
 
-    /* Search sits in a shadow host that mounts late, so focus is checked through its
-       shadowRoot and listened for on document. */
+    /* The search shadow host mounts late, so focus is checked through its shadowRoot */
     function searchFocused() {
       const ae = document.activeElement;
       if (!ae) return false;
@@ -1493,8 +1466,6 @@
     window.Coterie.batthew.el = primary.getEl();
     window.Coterie.batthew.els = [primary.getEl()];
     createEchoSvg();
-    /* Bat mode off = arrive hidden, but sprites/events stay wired so the toggle can summon
-       in-place. The old dismiss-at-init flight caused the mobile toggle-stuck bug. */
     try { enabled = localStorage.getItem('coterie-bat-mode') !== 'off'; } catch (e) { enabled = true; }
     checkReduced();
 
@@ -1530,7 +1501,7 @@
 
   /* Also entered when reduced motion turns off after loading with it on */
   function startPrimary() {
-    /* Resume from prior session: fly in from edge instead of full spawn */
+    /* Returning visitors fly in from an edge instead of the full spawn */
     let returning = false;
     try { returning = localStorage.getItem('coterie-bat-active') === '1'; } catch (e) {}
     if (returning) {
@@ -1762,7 +1733,6 @@
       const rayIdx = Math.round(t * (ECHO.RAYS - 1));
       const maxR = perRayDist ? perRayDist[rayIdx] : ECHO.MAX_RADIUS;
 
-      /* Skip sections where the wave already hit a surface */
       if (radius > maxR) { penDown = false; continue; }
 
       const scaledAmp = amp * (radius / 100);

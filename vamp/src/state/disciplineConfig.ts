@@ -5,8 +5,7 @@ export const EXCLUSIVE_DISCIPLINES = new Set([
   'melpominee', 'daimonion', 'bardo', 'thin-blood-alchemy', 'psychotrophia', 'visceratika',
 ]);
 
-/* Bardo and Daimonion scale in opposite directions on the Humanity track, so each
-   Playbook's own one shuts the other out */
+/* Bardo and Daimonion run opposite ways on the Humanity track, so each Playbook's own shuts the other out */
 export const HUMANITY_RIVAL: Record<string, string> = { Osirian: 'daimonion', Baali: 'bardo' };
 
 /* Osirians never Embrace and a Ghoul is still mortal, so neither can be a past bloodline */
@@ -29,8 +28,7 @@ type PlaybookLike = Pick<Playbook, 'name' | 'disciplines' | 'category'>;
 
 const slugify = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
 
-/* The Disciplines a brand-new Osirian may take its 1 pick from: the former Playbook's own options,
-   less a "choose any" pool's other exclusives, Bardo (granted anyway), and the rival Daimonion */
+/* The former Playbook's options, less a "choose any" pool's other exclusives, Bardo (granted anyway), and Daimonion */
 export function formerDisciplinePool(former: PlaybookLike, allSlugs: string[]): string[] {
   return getDisciplineConfig(former, allSlugs).options
     .filter(o => (o.granted || !EXCLUSIVE_DISCIPLINES.has(o.slug)) && o.slug !== 'bardo' && o.slug !== HUMANITY_RIVAL.Osirian)
@@ -45,7 +43,6 @@ export function getDisciplineConfig(
 ): DisciplineConfig {
   const raw = pb.disciplines;
 
-  /* Ghoul: resolve Disciplines from patron's Playbook */
   if (pb.name === 'Ghoul') {
     if (!patronPlaybook) {
       return { options: [], minRequired: 1, maxPicks: 1, hint: 'Select a patron first' };
@@ -60,8 +57,7 @@ export function getDisciplineConfig(
     };
   }
 
-  /* A brand-new Osirian: Bardo plus 1 from the former Playbook's pool. A side-grade passes
-     no former Playbook and falls through, keeping its old Disciplines as they were. */
+  /* A side-grade passes no former Playbook and falls through, keeping its old Disciplines */
   if (pb.name === 'Osirian' && formerPlaybook) {
     return {
       options: [
@@ -74,7 +70,6 @@ export function getDisciplineConfig(
     };
   }
 
-  /* Thin-Blood: exclusive Thin-Blood Alchemy, no creation picks needed */
   if (pb.name === 'Thin-Blood') {
     const tbaSlug = slugify('Thin-Blood Alchemy');
     return {
@@ -106,7 +101,7 @@ export function getDisciplineConfig(
 
   if (/granted|automatically\s+receive|exclusive\s+access/i.test(raw) && linkedNames.length >= 1) {
     const grantedSlug = slugify(linkedNames[0]);
-    /* Only include linked names that are actual Discipline slugs (Osirian links to "Clan" page) */
+    /* Osirian links to a non-Discipline "Clan" page */
     const discNames = linkedNames.filter(n => allSlugs.includes(slugify(n)));
     const options = discNames.map(n => ({
       slug: slugify(n),

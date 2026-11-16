@@ -5,7 +5,7 @@ site_url = "https://coterie.zip"
 site_description = "Homepage for Coterie, a cozy medium-stakes vampire TTRPG of middling crunch"
 site_author = "Sam Atwood"
 
-repo_url = "/assets/downloads/Coterie.zip"
+repo_url = "https://coterie.zip/assets/downloads/Coterie.zip"
 repo_name = "Coterie.zip"
 
 extra_css = ["stylesheets/glightbox.min.css", "stylesheets/extra.css"]
@@ -106,7 +106,7 @@ nav = [
 ]
 
 
-# Using "modern" variant; all Material CSS overrides still apply.
+# Material CSS overrides apply to the modern variant
 [project.theme]
 variant = "modern"
 language = "en"
@@ -122,7 +122,7 @@ features = [
   "toc.follow",
 ]
 
-# Palette uses "default"/"slate"/"abyss" schemes; actual colors live in extra.css.
+# Scheme colors live in extra.css
 [[project.theme.palette]]
 scheme = "slate"
 toggle.icon = "material/weather-night"

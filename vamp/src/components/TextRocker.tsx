@@ -4,7 +4,7 @@ import { isTypingContext } from '../utils/isTypingContext';
 import { activeDialog } from '../state/dialog';
 import { guideActive } from '../state/guide';
 
-/* OpenDyslexic is deliberately excluded from the swap: its kerning needs layout tuning we haven't done. */
+/* OpenDyslexic is excluded from the swap: its kerning needs layout tuning */
 
 const SCALE_KEY = 'vamp-text-scale';
 const SCALE_MIN = 0.8;
@@ -60,13 +60,12 @@ function toggleFont() {
 
 export function TextRocker() {
   const resetRef = useRef<HTMLButtonElement>(null);
-  /* Keyboard shortcuts: -/+ resize, 0 resets, f swaps font. Suppressed while typing. */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (isTypingContext(e.target) || activeDialog.value || guideActive.value) return;
       switch (e.key) {
-        /* Held -/+ keeps resizing; the other keys are toggles or one-shots, so repeats are ignored. */
+        /* Only held -/+ repeat; the other keys ignore repeats */
         case '-': setScale(textScale.value - SCALE_STEP); break;
         case '+':
         case '=': setScale(textScale.value + SCALE_STEP); break;
@@ -89,7 +88,6 @@ export function TextRocker() {
     if (atLimit && e.currentTarget === document.activeElement) resetRef.current?.focus();
   }
   const nextFont = fontMode.value === 'sans' ? 'Serif' : 'Sans-serif';
-  /* Preview the target font on the Tt button so the swap is self-explanatory */
   const ttFamily = fontMode.value === 'sans' ? "'Merriweather', serif" : "'Merriweather Sans', sans-serif";
 
   return (

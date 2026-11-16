@@ -7,8 +7,7 @@ import { showToast } from '../state/toasts';
 
 const MAX_LOG = 50;
 
-/* Local log for solo (no-Coterie) play; in a Coterie the panel reads the shared list
-   (plus unsharedRolls) instead. Newest-first. */
+/* Solo play only; a Coterie reads the shared list plus unsharedRolls. Newest-first. */
 export const rollLog = signal<RollLogEntry[]>([]);
 
 /* Own rolls the Coterie write dropped (offline, denied), shown in that Coterie's log on this device */
@@ -27,9 +26,7 @@ effect(() => { writeLS('vamp-rolllog-collapsed', String(rollLogCollapsed.value))
 
 type RollInput = Omit<RollLogEntry, 'id' | 'who' | 'characterId' | 'ts'>;
 
-/* The single sink every roll path feeds. Stamps identity + time, then routes the entry
-   to the Coterie doc or the local log. On /st the roller has no character, so rolls are
-   attributed to the Storyteller and honour the ST's roll-visibility mode. */
+/* Every roll path feeds this. On /st rolls go to the Storyteller and follow the ST's roll-visibility mode. */
 export function recordRoll(input: RollInput): void {
   const isStRoll = stDashboardActive.value;
   const mode = isStRoll ? stState.value.stRollMode : 'public';
@@ -42,11 +39,10 @@ export function recordRoll(input: RollInput): void {
     ts: Date.now(),
   };
 
-  /* Hidden: the ST already saw the real result in the toast; nothing is shared. */
+  /* The ST saw the real result in the toast */
   if (isStRoll && mode === 'hidden') return;
 
-  /* Secret: write a flagged, data-free entry so no player can read the true dice/total from the
-     Coterie doc; every client renders it as "Storyteller rolled something." */
+  /* A data-free entry, so no player can read the true dice from the Coterie doc */
   if (isStRoll && mode === 'secret') {
     void appendCoterieRoll({
       id: entry.id, who: 'Storyteller', characterId: '', ts: entry.ts,
@@ -56,8 +52,7 @@ export function recordRoll(input: RollInput): void {
     return;
   }
 
-  /* One source per mode: shared log in a Coterie, local when solo. Keeping local empty
-     in a Coterie stops its rolls leaking into the solo view if the character leaves. */
+  /* Local stays empty in a Coterie, so its rolls can't leak into the solo view if the character leaves */
   const coterieId = activeCoterie.value;
   if (!coterieId) {
     rollLog.value = [entry, ...rollLog.value].slice(0, MAX_LOG);

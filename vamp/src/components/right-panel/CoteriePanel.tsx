@@ -1,5 +1,3 @@
-/* All rendered markdown is from Coterie's verified JSON parsers (trusted content, duh) */
-
 import { useSignal } from '@preact/signals';
 import { rulesOpenSection, rulesPulse, switchTab } from '../../state/panel';
 import { gameData } from '../../state/derived';
@@ -16,7 +14,7 @@ import { renderGameMarkdown } from '../../data/transforms';
 import { COTERIE_STAT_NAMES } from '../../data/types';
 import type { CoterieStatName, HavenFeatures, CoterieMove } from '../../data/types';
 import { CollapsibleSection } from './shared';
-import { onActivateKey } from './MovesPanel';
+import { onActivateKey } from '../../utils/onActivateKey';
 
 const COTERIE_STAT_DESC: Record<CoterieStatName, string> = {
   Clout: 'Kindred reputation/influence.',
@@ -26,7 +24,6 @@ const COTERIE_STAT_DESC: Record<CoterieStatName, string> = {
   Currency: 'Abstracted monetary wealth.',
 };
 
-/* Jump to the How-to-Coterie rules and flash the Coterie-stats explainer. */
 function openCoterieInfo() {
   rulesOpenSection.value = 'Your Coterie';
   rulesPulse.value++;
@@ -126,7 +123,6 @@ function CoterieSetup() {
               <div class="creation-card__tagline">{ct.coterieStats}</div>
               {isSelected && (
                 <div class="creation-card__detail">
-                  {/* Rendered markdown from Coterie's verified JSON parsers (trusted content, duh) */}
                   <div class="vamp-rpanel-field__body"
                     dangerouslySetInnerHTML={{ __html: renderGameMarkdown(ct.description) }}
                   />
@@ -155,8 +151,7 @@ function CoterieSetup() {
   );
 }
 
-/* Aggregate (The Uncategorizable) draws from the pooled options with its own caps,
-   kept as named consts so they can be made unlockable later, not buried literals. */
+/* Aggregate (The Uncategorizable) caps over the pooled options; named so they can become unlockable */
 const AGGREGATE_POSITIVE_CAP = 3;
 const AGGREGATE_NEGATIVE_CAP = 2;
 
@@ -306,7 +301,6 @@ export function HavenFeatureSelector({
   );
 }
 
-/* Read-only Coterie Moves accordion, shared by the player panel and the ST rail briefing. */
 export function CoterieMovesList({ moves }: { moves: CoterieMove[] }) {
   const expandedMove = useSignal<string | null>(null);
   return (
@@ -367,8 +361,7 @@ export function CoterieMovesList({ moves }: { moves: CoterieMove[] }) {
 
 export function CoteriePanel() {
   const coterieId = activeCoterie.value;
-  /* Hooks run unconditionally, before any early return, so hook order stays
-     stable when activeCoterie flips null → set without remounting. */
+  /* Hooks run before any early return, since activeCoterie flips null → set without a remount */
   const copied = useSignal(false);
   const codeRevealed = useSignal(false);
   const confirmLeave = useSignal(false);
@@ -539,9 +532,7 @@ export function CoteriePanel() {
   );
 }
 
-/* Storyteller status row: consent state + decision buttons + the kick-vote entry point.
-   Revocation after consent is deliberately absent — the plan allows it only via leaving
-   the Coterie or a unanimous kick (one griefer can't strip the ST mid-session). */
+/* No revoke after consent: only leaving the Coterie or a unanimous kick removes the ST, so one griefer can't */
 function StorytellerSection() {
   const busy = useSignal(false);
   const confirmVote = useSignal(false);

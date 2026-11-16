@@ -18,17 +18,15 @@ import { DebtTrackerTile } from './tiles/DebtTrackerTile';
 import { RollLogTile } from './tiles/RollLogTile';
 import { QuickRefTile } from './tiles/QuickRefTile';
 
-/* The note id embedded in a `notes:{id}` tile id. */
 function noteIdOf(tileId: string): string {
   return tileId.slice(tileId.indexOf(':') + 1);
 }
 
-/* Below this canvas width the grid drops from 12 to 8 columns (the §12.8 tablet reflow).
-   Measured on the canvas element, not the viewport, so the fixed rail is already netted out. */
+/* Below this canvas width the grid drops to 8 columns. Measured on the canvas, so the fixed rail is netted out. */
 const WIDE_MIN_PX = 960;
-/* Row unit (rem). Halved from the original 9rem for finer vertical placement freedom. */
+/* rem; ST_GRID_VERSION 2 */
 const ROW_UNIT_REM = 4.5;
-/* Empty rows kept below the lowest tile so there's always somewhere to drag into. */
+/* Empty rows below the lowest tile during a drag */
 const DROP_HEADROOM = 6;
 
 function remPx(): number {
@@ -65,16 +63,13 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
   onDragEnd: () => void;
 }) {
   const ref = useRef<HTMLElement | null>(null);
-  /* The live settle sequence from the last release; forced to resolve before a re-grab so
-     its stale timer can't clobber the new drag or commit an abandoned target. */
+  /* Forced to resolve before a re-grab, so a stale timer can't clobber the new drag */
   const settleRef = useRef<(() => void) | null>(null);
   const meta = tileMeta(tile.id);
-  const interactive = cols === GRID_COLS; // free placement + resize only at canonical width
+  const interactive = cols === GRID_COLS; // placement and resize only at full width
   const isNotes = tileType(tile.id) === 'notes';
 
-  /* Pointer-drag the header: track the pointer 1:1 via inline inset (transition suspended by
-     the is-dragging class), preview snap validity live, then animate to the snapped cell on
-     release. Reject-on-overlap: an invalid drop snaps the tile back to its anchor. */
+  /* An invalid drop snaps back to the anchor */
   function onHeadDown(e: PointerEvent) {
     if (!interactive || (e.target as HTMLElement).closest('.vamp-st-tile__x, .vamp-st-tile__min')) return;
     const el = ref.current;
@@ -133,7 +128,7 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
       };
       settleRef.current = finish;
       el.addEventListener('transitionend', finish);
-      const timer = window.setTimeout(finish, 240); // fallback when the snap distance is zero (no transitionend)
+      const timer = window.setTimeout(finish, 240); // a zero-distance snap fires no transitionend
     };
 
     /* A cancelled gesture snaps back instead of committing the last previewed cell */
@@ -144,8 +139,7 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
     window.addEventListener('pointercancel', cancel);
   }
 
-  /* Pointer-resize from the corner grip: freeze the rect at grab, translate the pointer delta
-     into snapped spans. resizeTile clamps growth against neighbors (collision, no push). */
+  /* The rect freezes at grab */
   function onGripDown(e: PointerEvent) {
     if (!interactive) return;
     e.preventDefault();
@@ -182,13 +176,11 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
     '--h': String(tile.min ? 1 : tile.rowSpan),
   } as Record<string, string>;
 
-  /* A note tile is titled by its first markdown heading, falling back to the generic label. */
   const label = isNotes
     ? (noteTitle(stState.value.notes.find(n => n.id === noteIdOf(tile.id))?.text ?? '') || 'ST Notes')
     : (meta?.label ?? tile.id);
 
-  /* Closing a note tile keeps the note (it moves to the ADD TILE reopen list); deletion lives
-     behind the trash control in the note editor. Other tiles just drop off the canvas. */
+  /* Closing keeps the note for the reopen list; deletion lives behind the editor's trash control */
   function handleRemove() {
     if (isNotes) closeNoteTile(noteIdOf(tile.id));
     else onRemove(tile.id);
@@ -226,13 +218,12 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
   );
 }
 
-/* Lives in the global header on the ST route; reads the persisted layout directly. */
+/* Renders in the global header on the ST route */
 export function AddTilePicker() {
   const open = useSignal(false);
   const st = stState.value;
   const tiles = st.layout;
   const options = addableTypes(tiles);
-  /* Closed-but-not-deleted notes; closing a note tile parks it here to reopen. */
   const closedNotes = tilelessNotes(st.notes, tiles);
 
   return (
@@ -242,7 +233,6 @@ export function AddTilePicker() {
       </button>
       {open.value && (
         <div class="vamp-st-add__menu">
-          {/* Notes are multi-instance, so a new ST Note is always on offer (creates note + tile). */}
           <button class="vamp-st-add__item" onClick={() => { addStNote(); open.value = false; }}>+ ST Note</button>
           {options.map(t => (
             <button
@@ -275,7 +265,6 @@ const ST_ROLL_MODE_META: { id: StRollMode; label: string; title: string }[] = [
   { id: 'hidden', label: 'Hidden', title: 'The roll stays on your screen only; nothing is shared' },
 ];
 
-/* Header control on the ST route: which of the Storyteller's free rolls the table can see. */
 export function StRollModeToggle() {
   const mode = stState.value.stRollMode;
   return (
@@ -298,7 +287,6 @@ export function StCanvas({ roster }: { roster: StRosterEntry[] }) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const cols = useSignal(GRID_COLS);
   const resizingId = useSignal<string | null>(null);
-  /* True during any live drag or resize: strengthens the dot grid and adds drop-headroom. */
   const interacting = useSignal(false);
 
   useEffect(() => {
@@ -312,18 +300,15 @@ export function StCanvas({ roster }: { roster: StRosterEntry[] }) {
     return () => ro.disconnect();
   }, []);
 
-  /* Seed the day-one tiles only on a first-ever visit (no stState doc). A persisted empty
-     layout means the ST deliberately cleared the canvas — respect it. */
+  /* Seed only when no stState doc exists; a persisted empty layout means the canvas was cleared on purpose */
   useEffect(() => {
     if (!stDocExisted.value && stState.value.layout.length === 0) seedStDefaults();
   }, []);
 
   const stored = stState.value.layout;
-  /* Full width honours the stored anchors (free placement); the narrow view repacks for
-     display only, never persisting. */
+  /* The narrow view repacks for display only, never persisted */
   const display = cols.value >= GRID_COLS ? stored : reflowLayout(stored, cols.value);
-  /* Fit content exactly (grid CSS fills the viewport when this is short, so no dead scroll);
-     headroom rows only appear mid-interaction so a tile can be dragged past the bottom. */
+  /* Headroom rows appear only mid-interaction, so there's no dead scroll at rest */
   const rows = layoutRows(display) + (interacting.value ? DROP_HEADROOM : 0);
 
   return (
@@ -332,8 +317,7 @@ export function StCanvas({ roster }: { roster: StRosterEntry[] }) {
         <p class="vamp-st-canvas__empty">Every tile is put away. Add one to set the table.</p>
       ) : (
         <div class={`vamp-st-canvas__grid ${interacting.value ? 'is-active' : ''}`} style={{ '--st-rows': String(rows), '--st-cols': String(cols.value), '--st-row-unit': `${ROW_UNIT_REM}rem` } as Record<string, string>}>
-          {/* Commits read the LIVE layout: the settle timer fires ~240ms after render, so a
-              render-stale `stored` there could resurrect a removed tile or revert a 2nd drag. */}
+          {/* Commits read the LIVE layout: the settle timer fires after render, so a stale `stored` could resurrect a removed tile */}
           {display.map(t => (
             <CanvasTile
               key={t.id}
@@ -346,7 +330,7 @@ export function StCanvas({ roster }: { roster: StRosterEntry[] }) {
               onResizeEnd={() => { resizingId.value = null; interacting.value = false; }}
               onResize={(id, c, r) => setStLayout(resizeTile(stState.value.layout, id, c, r, GRID_COLS))}
               onCommitMove={(id, c, r) => setStLayout(moveTile(stState.value.layout, id, c, r, GRID_COLS))}
-              onRemove={(id) => setStLayout(removeTile(stState.value.layout, id, GRID_COLS))}
+              onRemove={(id) => setStLayout(removeTile(stState.value.layout, id))}
               onToggleMin={(id) => setStLayout(toggleMinimize(stState.value.layout, id, GRID_COLS))}
               onDragStart={() => { interacting.value = true; }}
               onDragEnd={() => { interacting.value = false; }}

@@ -17,11 +17,10 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
 };
 
-/* Serves /assets/* from ../docs/assets/ and everything else outside /vamp/ from the
-   built ../site/ so root-relative paths (search index, result links) match production. */
+/* /assets/* from ../docs/assets/, the rest outside /vamp/ from the built ../site/, so root-relative paths match production */
 function sharedAssets(): Plugin {
-  const docsDir = resolve(__dirname, '../docs');
-  const siteDir = resolve(__dirname, '../site');
+  const docsDir = resolve(import.meta.dirname, '../docs');
+  const siteDir = resolve(import.meta.dirname, '../site');
   return {
     name: 'shared-assets',
     configureServer(server) {
@@ -32,7 +31,7 @@ function sharedAssets(): Plugin {
         } catch {
           return next();
         }
-        /* Containment check: a crafted ../ path must not escape the shared dirs */
+        /* A crafted ../ path must not escape the shared dirs */
         const safeResolve = (base: string, rel: string) => {
           const file = resolve(base, rel);
           return file.startsWith(base + sep) ? file : null;
@@ -44,7 +43,7 @@ function sharedAssets(): Plugin {
         if (url.startsWith('/assets/')) {
           const file = safeResolve(docsDir, url.slice(1));
           if (file && existsSync(file)) return send(file);
-          /* theme-built assets (search worker, bundles) exist only under site/ — fall through */
+          /* Theme-built assets (search worker, bundles) live only under site/ */
         }
         if (!url.startsWith('/vamp/') && url.startsWith('/')) {
           const file = safeResolve(siteDir, url.slice(1) + (url.endsWith('/') ? 'index.html' : ''));
@@ -61,6 +60,6 @@ export default defineConfig({
   base: '/vamp/',
   build: { outDir: 'dist' },
   server: {
-    fs: { allow: [resolve(__dirname, '..')] },
+    fs: { allow: [resolve(import.meta.dirname, '..')] },
   },
 });

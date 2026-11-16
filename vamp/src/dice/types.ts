@@ -19,11 +19,11 @@ export interface MoveRollResult extends RollResult {
   context: string;
 }
 
-/* One logged roll, shared verbatim across a Coterie. Stores structured pieces (not markup)
-   so a later Storyteller pass can blank dice/total. Optional keys are omitted, not undefined (Firestore). */
+/* Structured pieces, not markup, so a Storyteller pass can blank dice and total.
+   Optional keys are omitted, never undefined (Firestore). */
 export interface RollLogEntry {
   id: string;
-  who: string;          /* roller's character name */
+  who: string;          /* character name */
   characterId: string;  /* for "You" vs name at render */
   ts: number;
   kept: number[];
@@ -32,13 +32,13 @@ export interface RollLogEntry {
   statValue: number;
   forwardMod: number;
   ongoingMod: number;
-  hungerMod?: number;   /* Hunger 3+ penalty applied to this roll (absent/0 when waived) */
-  baneMod?: number;     /* Playbook Bane penalty (Inner Song on Wits), 0 when two sixes waive it */
+  hungerMod?: number;   /* Hunger 3+ penalty; absent or 0 when waived */
+  baneMod?: number;     /* Inner Song on Wits; 0 when two sixes waive it */
   total: number;
-  tier?: ResultTier;    /* drives the row accent; absent for raw rolls (neutral) */
+  tier?: ResultTier;    /* absent for raw rolls */
   label?: string;       /* 'Hunger Check' | 'Remorse' | 'Quick Heal' | 'Blood Surge' | '3d6' */
   outcome?: string;     /* compact result for checks: 'Resisted', '+1 Hunger', etc. */
-  secret?: boolean;     /* ST Secret roll: every client renders "Storyteller rolled something." (no data written) */
+  secret?: boolean;     /* no data written; renders as "Storyteller rolled something." */
 }
 
 export interface DiceConfig {
@@ -59,7 +59,7 @@ export const DEFAULT_CONFIG: DiceConfig = {
   masterVolume: 0.8,
 };
 
-/* Classify based on kept dice (post-advantage/disadvantage filtering) */
+/* Kept dice are post-Advantage/Disadvantage */
 export function classifyRoll(total: number, kept: number[]): ResultTier {
   if (kept.length === 2 && kept.every(d => d === 1)) return 'fanged';
   if (total >= 12) return 'crit';

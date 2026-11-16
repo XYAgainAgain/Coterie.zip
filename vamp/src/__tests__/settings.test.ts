@@ -63,7 +63,7 @@ describe('dice volume + mute', () => {
 
   it('toggling mute restores the last non-zero volume', () => {
     setDiceVolume(0.8);
-    toggleDiceMute();          // mute
+    toggleDiceMute();
     expect(diceMuted.value).toBe(true);
     setDiceVolume(0);          // drag to zero while muted keeps it muted
     toggleDiceMute();          // unmute restores 0.8

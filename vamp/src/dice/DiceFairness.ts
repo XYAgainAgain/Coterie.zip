@@ -1,5 +1,4 @@
-/* Rejection sampling eliminates modulo bias: values 252–255 would
-   favor faces 1–4, so we discard them. ~1.6% rejection rate. */
+/* Rejection sampling: bytes 252–255 favor faces 1–4, so they're discarded (~1.6% of draws) */
 const MAX_UNBIASED = Math.floor(256 / 6) * 6; // 252
 
 export function rollD6(): number {

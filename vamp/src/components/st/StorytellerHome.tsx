@@ -6,9 +6,7 @@ import { showToast, forceToast } from '../../state/toasts';
 const ST_CODES_KEY = 'vamp-st-codes';
 const LEGACY_ST_CODE_KEY = 'vamp-st-code';
 
-/* One account can Storyteller any number of Coteries; each doc's storytellerUid is
-   independent, so the only local registry of "my Chronicles" is this code list. It is a
-   fallback/discovery aid; the storytellerUid query is the authoritative source on fresh devices. */
+/* The local registry of storytold codes, a discovery fallback; the storytellerUid query is authoritative on fresh devices */
 export function readStCodes(): string[] {
   let codes: string[] = [];
   try { codes = JSON.parse(localStorage.getItem(ST_CODES_KEY) ?? '[]'); } catch {}
@@ -33,7 +31,7 @@ function forgetCode(code: string): void {
   writeStCodes(readStCodes().filter(c => c !== code));
 }
 
-/* Claim (or re-resolve) a Coterie by code. Returns its fresh status card, or throws. */
+/* Returns the fresh status card, or throws */
 async function claimByCode(raw: string): Promise<StClaimStatus> {
   const c = raw.trim().toUpperCase();
   if (!c) throw new Error('Enter a Coterie code.');
@@ -122,7 +120,6 @@ function ChronicleCard({ status, onChange }: { status: StClaimStatus; onChange: 
   );
 }
 
-/* Two-column-home right side: one card per storytold Coterie, plus a claim-another input. */
 export function ChroniclesColumn({ chronicles, onChange }: { chronicles: StClaimStatus[]; onChange: () => void }) {
   return (
     <section class="vamp-home__col">
@@ -135,7 +132,6 @@ export function ChroniclesColumn({ chronicles, onChange }: { chronicles: StClaim
   );
 }
 
-/* Non-Storyteller entry: the small collapsible "I'm a Storyteller" first-claim affordance. */
 export function StorytellerClaimEntry({ onChange }: { onChange: () => void }) {
   const open = useSignal(false);
   return (

@@ -6,8 +6,7 @@ export const StMoveCategorySchema = z.object({
   hard: z.array(z.string()),
 });
 
-/* Arrays carry no .min(): the ST Moves live in a pre-publication dev doc, so an empty
-   list is the correct graceful output in CI rather than a build failure. */
+/* No .min(): the ST Moves live in a pre-publication dev doc, so CI gets empty lists */
 export const StPromptsFileSchema = z.object({
   version: z.literal(1),
   generatedAt: z.string().datetime(),

@@ -60,8 +60,7 @@ Promise.all([
     dataError.value = err instanceof Error ? err.message : String(err);
   });
 
-/* Neon-sign startup flicker, capped to once per 3s; re-hovers inside the
-   cooldown get the plain hover glow */
+/* Re-hovers inside the cooldown get the plain hover glow */
 let lastTitleFlicker = -Infinity;
 function titleNeonFlicker(e: MouseEvent) {
   /* reduced-motion disables the animation, so animationend would never clear the class */

@@ -12,16 +12,13 @@ export interface CoterieMember {
   ageBracket: string;
   bp: number;
   playbook: string;
-  /* Expanded summary the player publishes for the ST roster quick-view. All optional:
-     docs written before this landed lack them. Disciplines are the raw slugs. */
+  /* Optional: older docs lack them. Disciplines are raw slugs. */
   stats?: Record<StatName, number>;
   hunger?: number;
   humanity?: number;
   disciplines?: string[];
   convictions?: string[];
-  /* Table-owned Initiative for the ST Initiative ladder. NOT part of the published summary:
-     both the player (SceneTools) and the ST write it via a members-array transaction, so
-     syncMemberToCoterie must preserve it rather than overwrite. */
+  /* Table-owned, not part of the published summary: player and ST both write it, so syncMemberToCoterie preserves it */
   initiative?: number;
 }
 
@@ -32,18 +29,12 @@ export interface CoterieState {
   havenPositives: string[];
   havenNegatives: string[];
   members: CoterieMember[];
-  /* Shared inventory and pending hand-offs. Externally owned (any member writes via
-     transaction), so they always apply from snapshots — never dirty-gated. */
+  /* Externally owned from here down: written by transaction, applied from every snapshot */
   havenItems: Item[];
   giftQueue: Gift[];
-  /* Shared live roll log, capped at 50, newest-first. Externally owned (any member
-     appends via transaction), so it always applies from snapshots like havenItems. */
   diceRolls: RollLogEntry[];
-  /* The claimed Storyteller's uid, or null if unclaimed. Externally owned: set by claim,
-     cleared by step-down or member kick; applies from snapshots like the roster. */
   storytellerUid: string | null;
-  /* Open kick-vote: uids of members who voted to remove the ST. Externally owned
-     (transactional writes); unanimity vs live memberUids resolves inside the transaction. */
+  /* Uids voting to remove the ST */
   stKickVotes: string[];
 }
 
@@ -65,11 +56,10 @@ export function blankCoterie(): CoterieState {
 
 export const coterieState = signal<CoterieState>(blankCoterie());
 
-/* The owned (non-transactional) Coterie fields this client saves directly. */
+/* Saved directly, not by transaction */
 export type CoterieOwnedField = 'typeName' | 'stats' | 'havenDescription' | 'havenPositives' | 'havenNegatives';
 
-/* Per-field dirty set: a marked field wins over incoming snapshots until its own save
-   lands (last-write-wins per whole field), so edits to different fields can't clobber. */
+/* A marked field wins over snapshots until its save lands, so edits to different fields can't clobber */
 export const coterieDirtyFields = signal<ReadonlySet<CoterieOwnedField>>(new Set());
 
 export function markCoterieDirty(...fields: CoterieOwnedField[]) {
@@ -78,7 +68,7 @@ export function markCoterieDirty(...fields: CoterieOwnedField[]) {
   coterieDirtyFields.value = next;
 }
 
-/* No args = clear everything (leave/switch/save-give-up). */
+/* No args clears everything */
 export function clearCoterieDirty(fields?: CoterieOwnedField[]) {
   if (!fields) {
     if (coterieDirtyFields.value.size > 0) coterieDirtyFields.value = new Set();
@@ -121,7 +111,6 @@ export function adjustCoterieStat(stat: CoterieStatName, delta: number) {
   console.log('[CoterieSync] adjustCoterieStat', stat, '->', coterieState.value.stats[stat], 'dirty=', [...coterieDirtyFields.value]);
 }
 
-/* Always 8 segments. Shared across all Coterie members' sheets. */
 export const masqueradeClock = signal<Clock>({
   id: 'masquerade',
   name: 'The Masquerade',
@@ -129,8 +118,7 @@ export const masqueradeClock = signal<Clock>({
   filled: 0,
 });
 
-/* Guards a just-changed local clock value from being reverted by a stale remote
-   snapshot before its own save lands. Cleared once saveCoterie persists it. */
+/* Keeps a stale snapshot from reverting a local change before its save lands */
 export const masqueradeDirty = signal(false);
 
 export function fillMasquerade() {

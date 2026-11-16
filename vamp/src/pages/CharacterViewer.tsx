@@ -15,13 +15,12 @@ export function CharacterViewer({ coterieCode, charSlug, charId }: {
   charSlug?: string;
   charId?: string;
 }) {
-  /* Layout effect so the cleanup clears viewingOtherSheet before paint; a plain useEffect
-     cleanup runs after paint and flashes viewer UI on your own sheet. */
+  /* Layout effect: a plain useEffect cleanup runs after paint and flashes viewer UI on your own sheet */
   useLayoutEffect(() => {
     const isCoteriePath = coterieCode && charSlug;
     const isDirectPath = charId;
     if (!isCoteriePath && !isDirectPath) return;
-    /* A slow load landing after navigation away would hijack the shared character signal */
+    /* A slow load landing after navigation away hijacks the shared character signal */
     let cancelled = false;
 
     viewerLoading.value = true;
@@ -42,10 +41,9 @@ export function CharacterViewer({ coterieCode, charSlug, charId }: {
           if (ownId) { route(`/vamp/${ownId}`, true); return; }
         }
 
-        /* Autosave keys on activeCharacterId: clear it or the viewed state saves into our own doc */
+        /* Autosave keys on activeCharacterId: clear it or the viewed state saves into the viewer's own doc */
         activeCharacterId.value = null;
-        /* Flip viewing on only with the target character already in the signal, so the
-           theme effect never applies the previous (own) character's palette mid-load. */
+        /* The target enters the signal before viewing flips on, so the theme never applies your own palette mid-load */
         character.value = state;
         viewingOtherSheet.value = true;
 

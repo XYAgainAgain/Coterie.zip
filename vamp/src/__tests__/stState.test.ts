@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { blankStState, coerceStState, shouldCommitStWrite, noteTitle, tilelessNotes, LEGACY_NOTE_ID, ST_GRID_VERSION, type StNote, type StTile } from '../state/stStateLogic';
 import { debounce } from '../utils/debounce';
 
-/* A v2 doc reads straight through with no row migration. */
+/* No row migration */
 const V2 = { gridVersion: 2 };
 const BLANK_EXTRAS = { initiative: { opponents: [], turns: [], turn: 0, round: 1 }, clocks: [], stRollMode: 'public' };
 
@@ -29,8 +29,8 @@ describe('coerceStState', () => {
     const out = coerceStState({
       ...V2,
       layout: [
-        { col: 1, row: 1 }, // no id → dropped
-        { id: 'haven', col: 2, row: 3 }, // spans default to 1
+        { col: 1, row: 1 },
+        { id: 'haven', col: 2, row: 3 },
       ],
     });
     expect(out.layout).toEqual([{ id: 'haven', col: 2, row: 3, colSpan: 1, rowSpan: 1 }]);
@@ -72,7 +72,6 @@ describe('minimize flag coercion', () => {
       ],
     });
     expect(out.layout[0]).toEqual({ id: 'prompts', col: 1, row: 1, colSpan: 4, rowSpan: 2, min: true });
-    // false/truthy-non-boolean both drop the key entirely (clean round-trip)
     expect(out.layout[1]).toEqual({ id: 'haven', col: 5, row: 1, colSpan: 4, rowSpan: 2 });
     expect(out.layout[2]).toEqual({ id: 'clocks', col: 1, row: 3, colSpan: 8, rowSpan: 2 });
   });
@@ -106,14 +105,13 @@ describe('row-grid migration (v1 9rem -> v2 4.5rem)', () => {
   it('doubles spans and remaps anchors for a legacy (versionless) doc', () => {
     const out = coerceStState({
       layout: [
-        { id: 'prompts', col: 1, row: 1, colSpan: 4, rowSpan: 2 }, // top-left, 2 rows tall
-        { id: 'clocks', col: 1, row: 2, colSpan: 8, rowSpan: 1 },  // one row down
+        { id: 'prompts', col: 1, row: 1, colSpan: 4, rowSpan: 2 },
+        { id: 'clocks', col: 1, row: 2, colSpan: 8, rowSpan: 1 },
       ],
     });
     expect(out.gridVersion).toBe(ST_GRID_VERSION);
-    expect(out.layout[0]).toMatchObject({ row: 1, rowSpan: 4 }); // (1-1)*2+1, 2*2
-    expect(out.layout[1]).toMatchObject({ row: 3, rowSpan: 2 }); // (2-1)*2+1, 1*2
-    // columns are untouched by the row migration
+    expect(out.layout[0]).toMatchObject({ row: 1, rowSpan: 4 });
+    expect(out.layout[1]).toMatchObject({ row: 3, rowSpan: 2 });
     expect(out.layout[0].col).toBe(1);
     expect(out.layout[1].colSpan).toBe(8);
   });
@@ -127,7 +125,7 @@ describe('row-grid migration (v1 9rem -> v2 4.5rem)', () => {
 describe('notes migration (legacy string -> note list)', () => {
   it('migrates a non-empty legacy string into one note, and renames the singleton tile', () => {
     const out = coerceStState({
-      layout: [{ id: 'notes', col: 1, row: 1, colSpan: 4, rowSpan: 4 }], // v1 spans double on migration
+      layout: [{ id: 'notes', col: 1, row: 1, colSpan: 4, rowSpan: 4 }],
       notes: 'watch the Sheriff',
     });
     expect(out.notes).toEqual([{ id: LEGACY_NOTE_ID, text: 'watch the Sheriff' }]);
@@ -244,14 +242,13 @@ describe('debounced write + guard', () => {
     }, 3000);
 
     save('A');
-    save('A'); // rapid re-edit within the window
+    save('A');
     vi.advanceTimersByTime(3000);
     expect(commits).toEqual(['A']);
 
-    /* Edit A, then switch to B before the timer fires: the stale A write is dropped. */
     save('A');
     active = 'B';
     vi.advanceTimersByTime(3000);
-    expect(commits).toEqual(['A']); // no second entry; the A write was guarded out
+    expect(commits).toEqual(['A']);
   });
 });

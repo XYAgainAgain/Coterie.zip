@@ -17,8 +17,7 @@ function firstListItems(tokens: Token[]): string[] | null {
   return null;
 }
 
-/* Discern Vibes + Catch the Scent question lists from the Basic Moves page. Missing
-   sections yield empty arrays with a warning rather than throwing. */
+/* Missing sections warn and yield empty arrays */
 export function parseBasicMovePrompts(md: string): { discernVibes: string[]; catchTheScent: string[] } {
   const sections = splitByHeading(tokenize(md), 3);
   const pick = (name: string): string[] => {
@@ -31,7 +30,7 @@ export function parseBasicMovePrompts(md: string): { discernVibes: string[]; cat
   return { discernVibes: pick('Discern Vibes'), catchTheScent: pick('Catch the Scent') };
 }
 
-/* Tokens between the "## Storyteller Moves" H2 and the next H2 (exclusive). */
+/* Up to, not including, the next H2 */
 function sliceH2Section(tokens: Token[], headingText: string): Token[] | null {
   const out: Token[] = [];
   let capturing = false;
@@ -46,8 +45,7 @@ function sliceH2Section(tokens: Token[], headingText: string): Token[] | null {
   return capturing || out.length ? out : null;
 }
 
-/* The 8 H3 categories under Storyteller Moves, each a Soft: and a Hard: bullet list.
-   Bullet text is kept verbatim (bold markers intact). */
+/* Each H3 category holds a Soft: and a Hard: list; bullet text stays verbatim, bold intact */
 export function parseStorytellerMoves(md: string): StMoveCategory[] {
   const slice = sliceH2Section(tokenize(md), ST_MOVES_HEADING);
   if (!slice) return [];
@@ -78,8 +76,7 @@ export function parseStorytellerMoves(md: string): StMoveCategory[] {
   return categories;
 }
 
-/* Locate the ST Moves markdown: prefer a published docs/ page (future-proof), fall back
-   to the pre-publication dev guide, else null (gitignored/absent in CI → empty output). */
+/* Prefers a published docs/ page, then the dev guide; null when absent (gitignored, so CI outputs empty) */
 function findMarkdownWithHeading(dir: string, headingText: string): string | null {
   let entries: string[];
   try { entries = readdirSync(dir); } catch { return null; }

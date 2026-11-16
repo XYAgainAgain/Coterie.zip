@@ -14,9 +14,7 @@ import type { StRosterEntry } from '../../../state/stRosterLogic';
 type PcRowT = Extract<LadderRow, { kind: 'pc' }>;
 type NpcRowT = Extract<LadderRow, { kind: 'npc' }>;
 
-/* PC row: Initiative is table-owned; the ST edits it here and the player's SceneTools edits the
-   same value from their sheet. Both sides update live via the Coterie snapshot. The left edge
-   bar takes the player's custom-theme accent (neutral fallback when they have none). */
+/* Initiative is table-owned: the ST edits it here and the player's SceneTools edits the same value */
 function PcRow({ row, current }: { row: PcRowT; current: boolean }) {
   const draft = useSignal(row.initiative == null ? '' : String(row.initiative));
   const editing = useRef(false);
@@ -50,9 +48,7 @@ function PcRow({ row, current }: { row: PcRowT; current: boolean }) {
   );
 }
 
-/* One turn entry of an ST opponent. Every row of an opponent carries the same shared controls
-   (rename, TPR, remove), so any row edits the whole opponent live. The colored edge bar + badge
-   keep same-color rows recognizable; the grip starts a pointer drag handled by the parent. */
+/* Every row of an opponent carries the shared controls, so any row edits the whole opponent */
 function NpcRow({ row, current, dragging, pcCount, onGripDown, apply }: {
   row: NpcRowT; current: boolean; dragging: boolean; pcCount: number; onGripDown: (e: PointerEvent, turnId: string) => void;
   apply: (next: InitiativeState) => void;
@@ -114,7 +110,6 @@ function AddForm({ pcCount, apply }: { pcCount: number; apply: (next: Initiative
         onInput={(e) => { tpr.value = (e.target as HTMLInputElement).value; }}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
       />
-      {/* TPR will later auto-populate from Compendium stat blocks. */}
       <button class="vamp-st-btn vamp-st-btn--primary" disabled={!name.value.trim()} onClick={commit}>Add</button>
     </div>
   );
@@ -125,10 +120,9 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
   const members = coterieState.value.members;
   const listRef = useRef<HTMLDivElement | null>(null);
   const dragTurnId = useSignal<string | null>(null);
-  /* Insert index (0..count) in the merged list where a drop would land; -1 when not dragging. */
+  /* Insert index (0..count) in the merged list; -1 when not dragging */
   const dropIndex = useSignal(-1);
 
-  /* PC rows: one per consented member, Initiative + accent pulled from their published data. */
   const pcs: PcLadderInput[] = roster
     .filter(r => r.consented)
     .map(r => ({
@@ -147,9 +141,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
 
   const apply = (next: InitiativeState) => setStInitiative(keepCurrent(stState.value.initiative, next, pcs));
 
-  /* Pointer-drag a turn entry: track the pointer, compute the insert index from row midpoints,
-     preview it with a drop line, and commit on release. The whole ladder is a drop zone (the old
-     HTML5 drag only accepted drops onto other NPC rows, so most positions were dead). */
+  /* The whole ladder is a drop zone; the insert index comes from row midpoints */
   function onGripDown(e: PointerEvent, turnId: string) {
     const list = listRef.current;
     if (!list || dragTurnId.value != null) return; // ignore re-entrant grabs mid-drag
@@ -184,8 +176,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
       const insertIndex = from < to ? to - 1 : to;
       apply(setTurnPosition(stState.value.initiative, pcs, turnId, insertIndex));
     };
-    /* pointercancel (touch gesture stolen, focus loss, right-click) aborts without committing;
-       teardown still runs so listeners never leak into the next drag. */
+    /* pointercancel aborts without committing; teardown still runs so listeners never leak */
     const cancel = () => teardown();
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

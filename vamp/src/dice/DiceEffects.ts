@@ -64,7 +64,7 @@ export class DiceEffects {
     });
   }
 
-  /* Call once per frame with delta time in ms */
+  /* dt in ms */
   tick(dt: number): void {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const done = this.effects[i].update(dt);

@@ -1,5 +1,4 @@
-/* Strips undefined props and turns undefined/sparse array slots into null, so positional
-   arrays like xpTriggers keep their indices instead of relying on the SDK's undefined handling. */
+/* Undefined and sparse slots become null, so positional arrays like xpTriggers keep their indices */
 export function firestoreSafe<T>(value: T): T {
   if (Array.isArray(value)) {
     return Array.from(value, v => (v === undefined ? null : firestoreSafe(v))) as T;

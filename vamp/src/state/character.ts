@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { StatName, Item } from '../data/types';
-import { canEquip } from '../data/itemTags';
+import { canEquip, STASH_ID, HAVEN_ID } from '../data/itemTags';
 import { isContainerItem, isDescendant } from '../data/itemTree';
 import type { CustomTheme } from '../themes/customTheme';
 
@@ -66,36 +66,31 @@ export interface GhoulPatron {
 
 export interface Portrait {
   url: string;
-  x: number; /* object-position x%, default 50 */
-  y: number; /* object-position y%, default 50 */
-  scale: number; /* zoom factor, default 1 */
+  x: number; /* object-position %, default 50 */
+  y: number;
+  scale: number; /* default 1 */
 }
 
 export interface PendingUpgrade {
   id: string;
   type: 'bp' | 'discipline-access' | 'discipline-power';
-  slug?: string; /* Discipline slug for access/power */
-  powerName?: string; /* Power name for discipline-power */
+  slug?: string;
+  powerName?: string;
   xpCost: number;
 }
 
-/* An XP buy that took effect immediately, refundable until New Night. Queued buys
-   refund through pendingUpgrades instead. */
+/* An immediate XP buy, refundable until New Night; queued buys refund through pendingUpgrades */
 export type Purchase = { id: string; xpCost: number } & (
   | { type: 'move'; move: string }
   | { type: 'stat'; stat: StatName }
   | { type: 'bp' }
   | { type: 'discipline-access'; slug: string }
   | { type: 'discipline-power'; powerName: string }
-  /* Flaws and Banes grant XP, so their cost is negative: what actually landed under the cap */
+  /* Flaws and Banes grant XP, so cost is negative: what actually landed under the cap */
   | { type: 'merit' | 'flaw' | 'bane'; name: string }
-  /* Grants XP like a Flaw; from is the Bane choice an undo restores */
+  /* Grants XP like a Flaw; from is what an undo restores */
   | { type: 'clan-bane'; from: 'standard' | 'variant' }
 );
-
-/* TODO: drag-to-reposition + scroll-to-zoom crop UI for portraits.
-   Data model is ready (x/y/scale per portrait). gLightbox shows full uncropped image;
-   the crop only affects the 1:1 square display. */
 
 export interface CharacterState {
   name: string;
@@ -105,7 +100,7 @@ export interface CharacterState {
   ageBracket: string;
   bio: Bio;
   archetypeName: string;
-  /* Player-authored name + tagline shown when the Custom Archetype is active. */
+  /* Shown only while the Custom Archetype is active */
   customArchetypeName: string;
   customArchetypeTagline: string;
   stats: Record<StatName, number>;
@@ -132,11 +127,10 @@ export interface CharacterState {
   folkloricBanes: { baneName: string; xpGain: string; fromPlaybookBane: boolean }[];
   baneChoice: 'standard' | 'variant' | 'both';
   ghoulPatron: GhoulPatron | null;
-  /* An Osirian's past bloodline. A side-grade (osirianSidegrade) set it and kept that
-     bloodline's Disciplines; a brand-new Osirian picks it to choose 1 Discipline from. */
+  /* An Osirian's past bloodline: a side-grade keeps its Disciplines, a new Osirian picks 1 from it */
   formerPlaybook: string;
   osirianSidegrade: boolean;
-  /* Per-character recolor of a base theme; null = use the device theme. See themes/customTheme.ts. */
+  /* null = the device theme */
   customTheme: CustomTheme | null;
   creationComplete: boolean;
   creationStep: string;
@@ -145,13 +139,13 @@ export interface CharacterState {
   notes: Note[];
   initiative: string;
   combatNotes: string;
-  /* Blood Surge activations spent this night; remaining = BP − this. Resets on New Night. */
+  /* Remaining = BP − this; resets on New Night */
   bloodSurgesUsed: number;
-  /* Advantages banked from the current Blood Surge, spent at-will this scene. Resets on New Scene. */
+  /* Spent at will this scene; resets on New Scene */
   bloodSurgeAdvantages: number;
-  /* Quick Heal is 1/scene. Resets on New Scene/New Night; absent on old docs = false. */
+  /* Quick Heal is 1/scene; absent on old docs = false */
   quickHealUsedThisScene?: boolean;
-  /* Identity bio block collapsed to its one-line summary; absent on old docs = expanded. */
+  /* Absent on old docs = expanded */
   bioCollapsed?: boolean;
   items: Item[];
 }
@@ -215,8 +209,7 @@ export const NOTEBOOK_HELP_NOTE: Note = {
   body: NOTEBOOK_HELP_BODY,
 };
 
-/* Empty character: createCharacter's base and stripMetadata's field whitelist (absent
-   keys drop on load). Here, not persistence.ts, so the default signal avoids a cycle. */
+/* Also stripMetadata's field whitelist (absent keys drop on load); here so the default signal avoids an import cycle */
 export const BLANK_CHARACTER: CharacterState = {
   name: '',
   portraits: [],
@@ -283,9 +276,7 @@ export function setCustomTheme(ct: CustomTheme | null) {
   character.value = { ...character.value, customTheme: ct };
 }
 
-/* Merge a partial into the existing custom theme. No-ops if it was cleared concurrently
-   (e.g. a cross-device sync) so a stale edit can't resurrect a ghost theme; enabling goes
-   through setCustomTheme instead. */
+/* No-ops once the theme is cleared, so a stale edit can't resurrect it; enabling goes through setCustomTheme */
 export function patchCustomTheme(patch: Partial<CustomTheme>) {
   const current = character.value.customTheme;
   if (!current) return;
@@ -336,7 +327,7 @@ export function setHunger(hunger: number) {
   character.value = { ...character.value, hunger: Math.max(0, Math.min(5, hunger)) };
 }
 
-/* BP drives max HP, so lowering it re-clamps Harm to the new track. */
+/* Lowering BP re-clamps Harm to the new track */
 export function setBP(bp: number) {
   const next = { ...character.value, bp: Math.max(0, Math.min(5, bp)) };
   next.harm = clampHarm(next, next.harm.superficial, next.harm.aggravated);
@@ -349,7 +340,7 @@ export function setXP(xp: number) {
 
 export function setHumanity(humanity: number, stains: number) {
   const h = Math.max(0, Math.min(10, humanity));
-  /* Stains fill the track to the right of Humanity, so they cap at 10 - h. */
+  /* Stains fill the track right of Humanity */
   character.value = {
     ...character.value,
     humanity: h,
@@ -359,7 +350,7 @@ export function setHumanity(humanity: number, stains: number) {
 
 export const BP_HP: Record<number, number> = { 0: 6, 1: 6, 2: 9, 3: 12, 4: 15, 5: 18 };
 
-/* Fortitude's Resilience Perk (automatic with Discipline access) adds HP equal to BP (min +1). */
+/* Fortitude's Resilience Perk, automatic with access */
 export function fortitudeBonusHP(char: CharacterState): number {
   const hasFortitude = char.unlockedDisciplines.includes('fortitude')
     || char.startingDisciplines.includes('fortitude');
@@ -390,8 +381,7 @@ export interface StainOutcome {
   lostHumanity: boolean;
 }
 
-/* Stains cost 1 Humanity once they hit 5 or fill the missing track, whichever comes first,
-   and any past that threshold roll over toward the next loss. */
+/* Stains cost 1 Humanity at 5 or a full track, whichever first; extras roll toward the next loss */
 export function applyStain(humanity: number, stains: number, count = 1): StainOutcome {
   const threshold = (hum: number) => Math.max(1, Math.min(5, 10 - hum));
   let h = humanity;
@@ -415,12 +405,10 @@ export function resolveRemorse(humanity: number, stains: number, roll: number): 
   return { humanity: safe ? humanity : Math.max(0, humanity - 1), stains: 0, safe };
 }
 
-/* Mending Superficial Harm restores BP boxes, minimum 1. */
 export function superficialHealAmount(bp: number): number {
   return Math.max(1, bp);
 }
 
-/* Slumber repairs 1 + BP Aggravated Harm. */
 export function aggravatedHealAmount(bp: number): number {
   return 1 + bp;
 }
@@ -432,9 +420,7 @@ export interface SlumberHealOutcome {
   aggravatedHealed: number;
 }
 
-/* Healing on waking. Superficial fully clears if you Fed the prior night; Aggravated
-   heals 1+BP only if you bedded down at 2 Hunger or below. hungerAtBed is the Hunger you
-   slept at, before the wake +1. */
+/* hungerAtBed is the Hunger slept at, before the wake +1 */
 export function slumberHeal(
   harm: { superficial: number; aggravated: number },
   bp: number,
@@ -574,15 +560,13 @@ export function clearHolds() {
   };
 }
 
-/* True while a Blood Surge is still "active" — banked advantages remain or one is armed.
-   The rulebook forbids re-activating until the previous surge is fully spent or expires. */
+/* The rules forbid re-activating until the previous surge is spent or expires */
 export function bloodSurgeActive(): boolean {
   const char = character.value;
   return char.bloodSurgeAdvantages > 0
     || char.modifiers.some(m => m.type === 'advantage' && m.source === BLOOD_SURGE_SOURCE);
 }
 
-/* Bank a fresh pool of advantages and spend one of the night's surges. */
 export function bankBloodSurge(amount: number) {
   character.value = {
     ...character.value,
@@ -591,13 +575,13 @@ export function bankBloodSurge(amount: number) {
   };
 }
 
-/* Blood Surge: bank BP advantages and arm one free Advantage on the next roll (BP+1 total). */
+/* Banks BP advantages and arms one more on the next roll (BP+1 total) */
 export function bloodSurge(bp: number) {
   bankBloodSurge(bp);
   addModifier({ type: 'advantage', target: null, source: BLOOD_SURGE_SOURCE });
 }
 
-/* Arm the next roll with one banked advantage (a one-shot, consumed when the roll fires). */
+/* One-shot, consumed when the roll fires */
 export function armBloodSurge() {
   const char = character.value;
   if (char.bloodSurgeAdvantages <= 0) return;
@@ -606,7 +590,7 @@ export function armBloodSurge() {
   addModifier({ type: 'advantage', target: null, source: BLOOD_SURGE_SOURCE });
 }
 
-/* Toggle the next roll's Blood Surge arm; disarming refunds the banked advantage. */
+/* Disarming refunds the banked advantage */
 export function toggleBloodSurge() {
   const char = character.value;
   const armed = char.modifiers.some(m => m.type === 'advantage' && m.source === BLOOD_SURGE_SOURCE);
@@ -618,7 +602,7 @@ export function toggleBloodSurge() {
   };
 }
 
-/* Advantage/Disadvantage are one-shot like Forward: cleared after a roll, which also consumes an armed surge. */
+/* One-shot like Forward; also consumes an armed surge */
 export function clearDiceMode() {
   character.value = {
     ...character.value,
@@ -676,7 +660,7 @@ export function quickAddHold() {
   addModifier({ type: 'hold', value: 1, target: null, source: MANUAL_SOURCE });
 }
 
-/* Drops every modifier of one dice-mode side; an armed surge goes back to the bank. */
+/* An armed surge goes back to the bank */
 function clearDiceSide(type: 'advantage' | 'disadvantage') {
   const char = character.value;
   const surgeArmed = type === 'advantage'
@@ -688,8 +672,7 @@ function clearDiceSide(type: 'advantage' | 'disadvantage') {
   };
 }
 
-// The arrows negate one another: a standing opposite (from any source) cancels back to Flat
-// before the chosen one can be set, so a single click never jumps straight across the two states.
+// A standing opposite (any source) cancels to Flat first, so one click never jumps across
 function quickToggleEither(self: 'advantage' | 'disadvantage', other: 'advantage' | 'disadvantage') {
   const mods = character.value.modifiers;
   if (mods.some(m => m.type === other)) { clearDiceSide(other); return; }
@@ -784,8 +767,7 @@ function applyPendingUpgrades() {
 }
 
 export function newNight(fedLastNight = false): SlumberHealOutcome {
-  /* Snapshot before upgrades: healing uses the BP and Hunger you slept with, not a BP
-     a pending upgrade grants on waking. */
+  /* Healing uses the BP and Hunger slept with, not BP a pending upgrade grants on waking */
   const { harm: harmAtBed, bp: bpAtBed, hunger: hungerAtBed } = character.value;
   applyPendingUpgrades();
   const heal = slumberHeal(harmAtBed, bpAtBed, hungerAtBed, fedLastNight);
@@ -869,8 +851,7 @@ export function addItem(init: Partial<Item> & { name: string; type: Item['type']
   return id;
 }
 
-/* Raw field patch; re-checks the equip invariant so a patch can't leave a stowed or
-   non-equippable item equipped. Equip toggling proper goes through toggleEquip. */
+/* A patch can't leave a stowed or non-equippable item equipped */
 export function updateItem(id: string, patch: Partial<Omit<Item, 'id'>>) {
   setItems(character.value.items.map(i => {
     if (i.id !== id) return i;
@@ -880,7 +861,7 @@ export function updateItem(id: string, patch: Partial<Omit<Item, 'id'>>) {
   }));
 }
 
-/* Deleting a container frees its children to loose rather than orphaning them. */
+/* Children move up to the container's location rather than orphaning */
 export function removeItem(id: string) {
   const items = character.value.items;
   const removed = items.find(i => i.id === id);
@@ -891,16 +872,14 @@ export function removeItem(id: string) {
   setItems(next);
 }
 
-/* Move to loose (null), Stash, or an item-container. Containers nest freely; the guard
-   rejects self-nesting and dropping a container into its own subtree. Clears equipped
-   when stowed off-person. */
 export function moveItem(id: string, target: string | null) {
   const items = character.value.items;
   const item = items.find(i => i.id === id);
   if (!item) return;
 
-  const intoItemContainer = target !== null && target !== 'stash' && target !== 'haven';
-  if (intoItemContainer) {
+  /* Haven moves go through depositToHaven, since Haven items live in the Coterie doc */
+  if (target === HAVEN_ID) return;
+  if (target !== null && target !== STASH_ID) {
     if (target === id || isDescendant(items, id, target!)) return;
     const dest = items.find(i => i.id === target);
     if (!dest || !isContainerItem(dest)) return;
@@ -919,8 +898,7 @@ export function setItemQty(id: string, qty: number) {
   setItems(character.value.items.map(i => (i.id === id ? { ...i, qty: q } : i)));
 }
 
-/* Toggle container status. Un-containering reparents children to where the container
-   itself lived (parent bag, Stash, Haven, or loose) so Stash contents don't leak to Carried. */
+/* Children move to where the container lived, so Stash contents don't leak to Carried */
 export function setItemContainer(id: string, isContainer: boolean) {
   let next = character.value.items.map(i => (i.id === id ? { ...i, isContainer } : i));
   if (!isContainer) {
@@ -937,7 +915,6 @@ export function toggleEquip(id: string) {
   }));
 }
 
-/* Remove `amount` from a stack for a hand-off; drops the row at 0. */
 export function removeQtyFromItem(id: string, amount: number) {
   setItems(character.value.items.flatMap(i => {
     if (i.id !== id) return [i];
@@ -946,29 +923,25 @@ export function removeQtyFromItem(id: string, amount: number) {
   }));
 }
 
-/* Append a received item, idempotent on id so a re-claim from a stale queue no-ops. */
+/* Idempotent on id, so a re-claim from a stale queue no-ops */
 export function receiveItem(item: Item) {
   if (character.value.items.some(i => i.id === item.id)) return;
   setItems([...character.value.items, item]);
 }
 
-/* Reparent a container's children to wherever the container lived, like removeItem. Called
-   before a container leaves the inventory (gift) so its contents don't strand. */
+/* Called before a gifted container leaves, so its contents don't strand */
 export function freeContainerChildren(containerId: string) {
   const items = character.value.items;
   const fallback = items.find(i => i.id === containerId)?.containerId ?? null;
   setItems(items.map(i => i.containerId === containerId ? { ...i, containerId: fallback } : i));
 }
 
-/* Append several received items at once, skipping ids already present (idempotent like
-   receiveItem). Used to pull a whole subtree out of the Haven in one write. */
 export function receiveItems(incoming: Item[]) {
   const have = new Set(character.value.items.map(i => i.id));
   const fresh = incoming.filter(i => !have.has(i.id));
   if (fresh.length) setItems([...character.value.items, ...fresh]);
 }
 
-/* Drop a set of items by id in one write (a whole subtree leaving for the Haven). */
 export function removeItems(ids: Set<string>) {
   setItems(character.value.items.filter(i => !ids.has(i.id)));
 }

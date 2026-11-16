@@ -1,5 +1,3 @@
-/* All rendered markdown is from Coterie's verified JSON parsers (trusted content, duh) */
-
 import { useRef } from 'preact/hooks';
 import { useSignal, useSignalEffect } from '@preact/signals';
 import { scrollToMove } from '../../state/panel';
@@ -9,6 +7,7 @@ import { editMode } from '../../state/ui';
 import { renderGameMarkdown, capitalizeFirst } from '../../data/transforms';
 import type { BasicMove, StandardMove, BlushOfLife } from '../../data/types';
 import { confirmBuyAdvancedMove } from './shared';
+import { onActivateKey } from '../../utils/onActivateKey';
 
 function formatRollStat(raw: string): string {
   if (raw.toLowerCase().includes('dictated by your predator type')) {
@@ -28,16 +27,6 @@ function tierClass(tier: string): string {
 function tierLabel(tier: string): string {
   if (tier.startsWith('12')) return `Advanced: ${tier}`;
   return `On a ${tier}`;
-}
-
-/* Enter/Space handler for div-based accordion bars. Bars holding action buttons put the role on
-   the name instead, since a button can't contain other buttons. */
-export function onActivateKey(activate: () => void) {
-  return (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    activate();
-  };
 }
 
 const BLUSH_COLORS =['#e8a0b0', '#d8a0b8', '#c8a4c0', '#b8a8c0', '#a8acc0', '#a0b0c8', '#c8c8d0'];

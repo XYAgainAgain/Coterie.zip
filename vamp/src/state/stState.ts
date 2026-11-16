@@ -14,48 +14,42 @@ import type { CustomTheme } from '../themes/customTheme';
 
 export { blankStState, type StState, type StTile };
 
-/* The dashboard's current Coterie code; guards debounced writes against a switch. */
+/* Guards debounced writes against a Coterie switch */
 export const activeStCode = signal<string | null>(null);
 export const stState = signal<StState>(blankStState());
 
-/* True only while the ST dashboard is mounted, so the global header can surface its extra
-   controls without parsing the URL. StDashboard flips it on mount/unmount. */
+/* Lets the global header show the ST controls without parsing the URL; StDashboard owns it */
 export const stDashboardActive = signal(false);
 
-/* Whether the stState doc existed at load: distinguishes a first-ever visit (seed the
-   day-one tiles) from a deliberately emptied canvas (respect it). */
+/* Tells a first-ever visit (seed) from a deliberately emptied canvas */
 export const stDocExisted = signal(false);
 
-/* A transient read failure (offline, unavailable) must not seed or save: merge writes replace
-   layout, notes, clocks, and initiative wholesale. A denied read stays a usable blank. */
+/* A transient read failure must not seed or save: merge writes replace layout, notes, clocks,
+   and initiative wholesale. A denied read stays a usable blank. */
 let readFailed = false;
 
 function stDoc(code: string) {
   return doc(db, 'stState', code);
 }
 
-/* Persist the current stState for `code`, unless the ST has since switched Coteries.
-   A permission error (rules pending, or ST status lost) must not crash or toast. */
+/* A permission error (rules pending, ST status lost) must not crash or toast */
 async function writeStState(code: string): Promise<void> {
   if (!auth.currentUser?.uid) return;
   if (!shouldCommitStWrite(code, activeStCode.value) || readFailed) return;
   const { layout, notes, initiative, clocks, theme, stRollMode } = stState.value;
-  /* JSON round-trip strips any undefined theme keys (e.g. a cleared accent2) so setDoc,
-     which rejects undefined values, never throws on a partially-edited theme. */
+  /* JSON round-trip strips undefined theme keys, which setDoc rejects */
   const themePayload = theme ? JSON.parse(JSON.stringify(theme)) : null;
   try {
     await setDoc(stDoc(code), { layout, notes, initiative, clocks, theme: themePayload, stRollMode, gridVersion: ST_GRID_VERSION, updatedAt: serverTimestamp() }, { merge: true });
   } catch (err) {
-    /* Silent to the user (denial is an expected state), logged so network/quota
-       failures on ST notes stay debuggable. */
+    /* Denial is an expected state, so log instead of toasting */
     console.warn('[stState] write failed:', err);
   }
 }
 
 const scheduleWrite = debounce((code: string) => { void writeStState(code); }, 3000);
 
-/* Load the ST-state doc for a Coterie. Missing doc or denied read (rules pending) both
-   yield a blank canvas rather than an error. Sets the guard code before any await. */
+/* A missing doc or denied read yields a blank canvas. Sets the guard code before any await. */
 export async function loadStState(rawCode: string): Promise<StState> {
   const code = rawCode.trim().toUpperCase();
   activeStCode.value = code;
@@ -92,7 +86,6 @@ function commit(next: StState): void {
   if (code) scheduleWrite(code);
 }
 
-/* Seed the day-one canvas plus its paired ST Note on a first-ever visit (empty layout). */
 export function seedStDefaults(): void {
   const cur = stState.value;
   if (cur.layout.length > 0 || readFailed) return;
@@ -105,8 +98,7 @@ export function updateStNote(id: string, text: string): void {
   commit({ ...stState.value, notes: stState.value.notes.map(n => (n.id === id ? { ...n, text } : n)) });
 }
 
-/* Create a new note and its canvas tile together, returning the new note id so the caller
-   can open its editor. */
+/* Returns the new note id so the caller can open its editor */
 export function addStNote(): string {
   const id = crypto.randomUUID();
   const cur = stState.value;
@@ -118,24 +110,20 @@ export function addStNote(): string {
   return id;
 }
 
-/* Delete a note and its tile in one write (the note editor's trash control does this behind a
-   confirm; closing the tile never deletes). */
 export function removeStNote(id: string): void {
   const cur = stState.value;
   commit({
     ...cur,
     notes: cur.notes.filter(n => n.id !== id),
-    layout: removeTile(cur.layout, `notes:${id}`, GRID_COLS),
+    layout: removeTile(cur.layout, `notes:${id}`),
   });
 }
 
-/* Close a note's tile without deleting the note, so its text survives and can be reopened. */
 export function closeNoteTile(id: string): void {
   const cur = stState.value;
-  commit({ ...cur, layout: removeTile(cur.layout, `notes:${id}`, GRID_COLS) });
+  commit({ ...cur, layout: removeTile(cur.layout, `notes:${id}`) });
 }
 
-/* Bring a closed (tile-less) note back onto the canvas. */
 export function reopenNoteTile(id: string): void {
   const cur = stState.value;
   commit({ ...cur, layout: addTileInstance(cur.layout, 'notes', `notes:${id}`, GRID_COLS) });
@@ -153,14 +141,14 @@ export function setStRollMode(mode: StRollMode): void {
   commit({ ...stState.value, stRollMode: mode });
 }
 
-/* Set or clear this Coterie's dashboard theme (mirrors character.setCustomTheme). */
+/* Mirrors character.setCustomTheme */
 export function setStTheme(theme: CustomTheme | null): void {
   stState.value = { ...stState.value, theme };
   const code = activeStCode.value;
   if (code) scheduleWrite(code);
 }
 
-/* Merge a partial into the existing ST theme; no-ops if none is set (mirrors patchCustomTheme). */
+/* No-op when no theme is set; mirrors patchCustomTheme */
 export function patchStTheme(patch: Partial<CustomTheme>): void {
   const current = stState.value.theme;
   if (!current) return;
@@ -169,12 +157,10 @@ export function patchStTheme(patch: Partial<CustomTheme>): void {
   if (code) scheduleWrite(code);
 }
 
-/* Force any pending debounced write out now (e.g. before leaving the dashboard). */
 export function flushStState(): void {
   scheduleWrite.flush();
 }
 
-/* Detach from the current Coterie's ST state: cancel pending writes, clear signals. */
 export function resetStState(): void {
   scheduleWrite.cancel();
   activeStCode.value = null;
@@ -183,6 +169,5 @@ export function resetStState(): void {
   readFailed = false;
 }
 
-/* Tab close inside the 3s debounce window would drop the last ST edit; unmount cleanup
-   never runs then, so flush on pagehide like the sheet does (persistence.ts). */
+/* Unmount cleanup never runs on tab close, so pagehide flushes the 3s debounce (as persistence.ts does) */
 window.addEventListener('pagehide', () => { flushStState(); });

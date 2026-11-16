@@ -16,11 +16,11 @@ const names = (rows: { name?: string }[]) => rows.map(r => r.name ?? '');
 describe('mergeLadder (PC autosort + turn-entry slotting)', () => {
   it('sorts PCs by Initiative descending, unset scores sinking to the bottom (stable)', () => {
     const rows = mergeLadder([pc('a', 8), pc('b', 12), pc('c', null), pc('d', 8)], blankInitiative());
-    expect(keys(rows)).toEqual(['pc:b', 'pc:a', 'pc:d', 'pc:c']); // 12, then 8/8 in input order, then unset
+    expect(keys(rows)).toEqual(['pc:b', 'pc:a', 'pc:d', 'pc:c']);
   });
 
   it('slots turn entries between the sorted PCs by slot = PCs above (clamped to the PC count)', () => {
-    const s = state([opp('x')], [trn('top', 'x', 0), trn('mid', 'x', 1), trn('bot', 'x', 9)]); // 9 clamps to 2 PCs
+    const s = state([opp('x')], [trn('top', 'x', 0), trn('mid', 'x', 1), trn('bot', 'x', 9)]);
     const rows = mergeLadder([pc('a', 5), pc('b', 10)], s);
     expect(keys(rows)).toEqual(['npc:top', 'pc:b', 'npc:mid', 'pc:a', 'npc:bot']);
   });
@@ -34,7 +34,6 @@ describe('mergeLadder (PC autosort + turn-entry slotting)', () => {
   it('a turn slot survives a PC re-sort (stays after the same number of PCs)', () => {
     const s = state([opp('x')], [trn('m', 'x', 1)]);
     expect(keys(mergeLadder([pc('a', 10), pc('b', 5)], s))).toEqual(['pc:a', 'npc:m', 'pc:b']);
-    // b now rolls higher: the ladder re-sorts, but 'm' still sits after exactly one PC
     expect(keys(mergeLadder([pc('a', 4), pc('b', 9)], s))).toEqual(['pc:b', 'npc:m', 'pc:a']);
   });
 
@@ -68,10 +67,10 @@ describe('turn-entry spawning, labels, and duplicate-name suffixing', () => {
     s = addOpponent(s, 'B', 1, 0);
     expect(s.opponents.map(o => o.color)).toEqual([0, 1]);
     s = removeOpponent(s, s.opponents[0].id);
-    s = addOpponent(s, 'C', 1, 0); // fills the freed index 0
+    s = addOpponent(s, 'C', 1, 0);
     expect(s.opponents.map(o => o.color).sort()).toEqual([0, 1]);
     const rows = mergeLadder([], s).filter(r => r.kind === 'npc') as Extract<ReturnType<typeof mergeLadder>[number], { kind: 'npc' }>[];
-    expect(new Set(rows.map(r => r.color)).size).toBe(2); // two distinct colors
+    expect(new Set(rows.map(r => r.color)).size).toBe(2);
   });
 
   it('opponentColor is deterministic and oklch', () => {
@@ -102,14 +101,14 @@ describe('add / rename / TPR / remove opponents', () => {
 
   it('growing TPR appends new turns at the bottom, preserving surviving turn positions', () => {
     const pcs = [pc('a', 10)];
-    let s = addOpponent(blankInitiative(), 'G', 1, 0); // one turn at slot 0 (above the PC)
+    let s = addOpponent(blankInitiative(), 'G', 1, 0);
     const id = s.opponents[0].id;
     expect(keys(mergeLadder(pcs, s))).toEqual(['npc:' + s.turns[0].id, 'pc:a']);
-    s = setOpponentTpr(s, id, 3, 1); // +2 turns at slot 1 (below the PC)
+    s = setOpponentTpr(s, id, 3, 1);
     const rows = mergeLadder(pcs, s);
-    expect(rows[0].kind).toBe('npc'); // original survivor still above the PC
+    expect(rows[0].kind).toBe('npc');
     expect(rows[1].key).toBe('pc:a');
-    expect(rows.slice(2).every(r => r.kind === 'npc')).toBe(true); // two new turns below
+    expect(rows.slice(2).every(r => r.kind === 'npc')).toBe(true);
     expect(rows).toHaveLength(4);
   });
 
@@ -139,10 +138,10 @@ describe('add / rename / TPR / remove opponents', () => {
 });
 
 describe('setTurnPosition (drag one turn entry within the merged ladder)', () => {
-  const pcs = [pc('a', 10), pc('b', 5)]; // sorted: a (idx0), b (idx1)
+  const pcs = [pc('a', 10), pc('b', 5)];
 
   it('drops a turn entry to the very top (slot 0)', () => {
-    const s = state([opp('x')], [trn('n', 'x', 2)]); // below both PCs
+    const s = state([opp('x')], [trn('n', 'x', 2)]);
     expect(keys(mergeLadder(pcs, s))).toEqual(['pc:a', 'pc:b', 'npc:n']);
     const out = setTurnPosition(s, pcs, 'n', 0);
     expect(out.turns[0].slot).toBe(0);
@@ -151,15 +150,15 @@ describe('setTurnPosition (drag one turn entry within the merged ladder)', () =>
 
   it('drops between the two PCs (slot becomes 1)', () => {
     const s = state([opp('x')], [trn('n', 'x', 0)]);
-    const out = setTurnPosition(s, pcs, 'n', 1); // after 'a' in the without-list [a, b]
+    const out = setTurnPosition(s, pcs, 'n', 1);
     expect(out.turns[0].slot).toBe(1);
     expect(keys(mergeLadder(pcs, out))).toEqual(['pc:a', 'npc:n', 'pc:b']);
   });
 
   it('reorders two same-opponent turns relative to each other via array order', () => {
-    const s = state([opp('x')], [trn('t1', 'x', 2), trn('t2', 'x', 2)]); // both below the PCs, t1 then t2
+    const s = state([opp('x')], [trn('t1', 'x', 2), trn('t2', 'x', 2)]);
     expect(keys(mergeLadder(pcs, s))).toEqual(['pc:a', 'pc:b', 'npc:t1', 'npc:t2']);
-    const out = setTurnPosition(s, pcs, 't2', 2); // move t2 above t1 (insert at without-index 2)
+    const out = setTurnPosition(s, pcs, 't2', 2);
     expect(keys(mergeLadder(pcs, out))).toEqual(['pc:a', 'pc:b', 'npc:t2', 'npc:t1']);
   });
 

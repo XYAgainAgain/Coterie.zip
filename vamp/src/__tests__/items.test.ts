@@ -73,6 +73,12 @@ describe('moveItem', () => {
     expect(byId(id)).toMatchObject({ containerId: 'stash', equipped: false });
   });
 
+  it('refuses the Haven, which only depositToHaven reaches', () => {
+    const id = addItem({ name: 'Knife', type: 'Weapon', equipped: true });
+    moveItem(id, 'haven');
+    expect(byId(id)).toMatchObject({ containerId: null, equipped: true });
+  });
+
   it('places a loose item into a real container', () => {
     const bag = addItem({ name: 'Bag', type: 'Miscellaneous', isContainer: true });
     const phone = addItem({ name: 'Phone', type: 'Tech' });
@@ -103,7 +109,7 @@ describe('moveItem', () => {
   it('rejects nesting a container into its own descendant', () => {
     const room = addItem({ name: 'Room', type: 'Structure', isContainer: true });
     const bag = addItem({ name: 'Go-Bag', type: 'Miscellaneous', isContainer: true });
-    moveItem(bag, room);   // bag now inside room
+    moveItem(bag, room);
     moveItem(room, bag);   // would form a cycle
     expect(byId(room)!.containerId).toBeNull();
     expect(byId(bag)!.containerId).toBe(room);

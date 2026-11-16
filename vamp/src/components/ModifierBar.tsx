@@ -32,7 +32,6 @@ const MinusSvg = () => (
   </svg>
 );
 
-/* Number with its +/- stacked above/below, matching the Hold counters. */
 function NumberCounter({ value, label, dim, onUp, onDown }: {
   value: string;
   label: string;
@@ -263,7 +262,7 @@ function AddModifierForm({ onClose }: { onClose: () => void }) {
   const isAdvDis = modType.value === 'advantage' || modType.value === 'disadvantage';
   const holdsFull = holdCounters.value.length >= MAX_HOLD_COUNTERS;
   const showsTarget = !isAdvDis && modType.value !== 'hold';
-  // Only Forward/Ongoing are filtered per-stat by the roll engine, so that's where the gate applies.
+  // The roll engine filters only Forward and Ongoing per stat
   const supportsStatGate = modType.value === 'forward' || modType.value === 'ongoing';
 
   function toggleStat(s: StatName) {

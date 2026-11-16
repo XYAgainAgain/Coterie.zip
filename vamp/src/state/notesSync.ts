@@ -1,9 +1,9 @@
-/* Pure (Firebase-free) so the no-loss rule stays unit-testable: never delete the parent's
-   notes field unless the subcollection already has them or we're writing them this pass. */
+/* Firebase-free so the no-loss rule stays testable: never delete the parent's notes field
+   unless the subcollection has them or this pass writes them. */
 
 export interface NotesReconcileInput {
   subExists: boolean;
-  /* Cloud copy wins over local, i.e. no unsynced local edits to preserve. */
+  /* No unsynced local edits to preserve */
   cloudAuthoritative: boolean;
   parentHasNotesField: boolean;
 }

@@ -1,14 +1,13 @@
- # Build Output
+# Build Output
 site/
 
-# Development Files; dev undotted so I can see it in Obsidian
+# Development Files (dev/ undotted so Obsidian shows it)
 dev/
 .obsidian/
 .obsidianignore
 .cache/
 *.canvas
 
-# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -19,18 +18,15 @@ venv/
 ENV/
 .venv
 
-# IDE & Stuff
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# OS Crap
 .DS_Store
 Thumbs.db
 
-# Vamp Sheet & Playtesting Stuff
 vamp/node_modules/
 vamp/dist/
 playtest/

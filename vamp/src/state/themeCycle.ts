@@ -8,8 +8,7 @@ import { stDashboardActive, stState, patchStTheme } from './stState';
 
 type Position = Theme | 'custom';
 
-/* Cycle the three base themes, plus the per-character custom palette when set. Shared by the
-   EyeToggle, the T shortcut, and Settings; on /st the same call cycles the per-Coterie theme instead. */
+/* On /st the same call cycles the per-Coterie theme */
 export function cycleTheme() {
   if (stDashboardActive.value) {
     const ct = stState.value.theme;

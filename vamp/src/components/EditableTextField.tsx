@@ -151,8 +151,7 @@ export function EditableTextField({
           {placeholder || (label ? `Double-click to add ${label.toLowerCase()}...` : 'Double-click to edit...')}
         </span>
       ) : (
-        /* User-typed content renders as plain text on purpose: if this field ever needs
-           markdown, it must go through renderUserMarkdown, never renderGameMarkdown. */
+        /* Plain text on purpose: markdown here must use renderUserMarkdown, never renderGameMarkdown */
         <span class="vamp-editable__display">{displayValue}</span>
       )}
     </div>

@@ -27,8 +27,6 @@ describe('planNotesReconcile', () => {
       .toBe(true);
   });
 
-  /* The invariant: parent field is only ever deleted when the sub already holds notes
-     or we are writing them this pass. */
   it('never deletes the parent field without a backing sub write or existing sub', () => {
     for (const subExists of [true, false]) {
       for (const cloudAuthoritative of [true, false]) {

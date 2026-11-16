@@ -15,10 +15,9 @@ function fmtMod(value: number | undefined): string {
   return v >= 0 ? `+${v}` : `${v}`;
 }
 
-/* Renders one entry in the compressed toast syntax, reusing its classes. This is the
-   single obfuscation seam: a future Storyteller pass blanks dice/total here. */
+/* The single obfuscation seam: a Storyteller pass can blank dice and total here */
 function RollRow({ entry, mine, index }: { entry: RollLogEntry; mine: string | null; index: number }) {
-  /* A Secret Storyteller roll: show nothing but the fact one happened, for every client. */
+  /* A Secret Storyteller roll shows only that it happened, for every client */
   if (entry.secret) {
     return (
       <li class="vamp-roll-log__row vamp-roll-log__row--secret">
@@ -34,8 +33,7 @@ function RollRow({ entry, mine, index }: { entry: RollLogEntry; mine: string | n
   const modClass = fanged ? 'vamp-roll-toast__mod vamp-roll-toast__struck' : 'vamp-roll-toast__mod';
   const statClass = fanged ? 'vamp-roll-toast__stat vamp-roll-toast__struck' : 'vamp-roll-toast__stat';
 
-  /* Crit and Fanged own the whole row's background (set in CSS); other tiers get the inline
-     left-edge accent. From the 25th row on, fade 3% per row to a 25% floor so older reads as fainter. */
+  /* Crit and Fanged set the whole row's background in CSS; other tiers get the inline edge accent */
   const accent = entry.tier && !crit && !fanged ? TIER_COLORS[entry.tier]?.border ?? null : null;
   const dim = index >= 24 ? Math.max(0.25, 1 - 0.03 * (index - 23)) : 1;
   const style = [
@@ -85,8 +83,6 @@ function RollRow({ entry, mine, index }: { entry: RollLogEntry; mine: string | n
   );
 }
 
-/* The bare entry list, no header/collapse chrome. Reused by the ST dashboard's Roll Log
-   tile, which supplies its own tile header. */
 export function RollLogList({ entries, mine }: { entries: RollLogEntry[]; mine: string | null }) {
   return entries.length === 0
     ? <p class="vamp-roll-log__empty">No rolls yet.</p>
@@ -94,8 +90,7 @@ export function RollLogList({ entries, mine }: { entries: RollLogEntry[]; mine: 
 }
 
 export function RollLog() {
-  /* In a Coterie the shared list is the source of truth, plus any own rolls it failed to take;
-     solo characters fall back to the local log. */
+  /* In a Coterie the shared list is the truth, plus own rolls it failed to take; solo uses the local log */
   const coterieId = activeCoterie.value;
   const unshared = unsharedRolls.value.filter(u => u.coterieId === coterieId).map(u => u.entry);
   const entries = !coterieId ? rollLog.value

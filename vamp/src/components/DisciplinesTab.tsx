@@ -16,15 +16,14 @@ import { showToast } from '../state/toasts';
 import { confirmSpend, confirmRefund } from './confirmSpend';
 import { creationMode, creationStep } from '../state/creation';
 import { editMode, disciplineBuyMode, enterDisciplineBuyMode, exitDisciplineBuyMode } from '../state/ui';
-import { PowerCard, onActivateKey, type PowerBuyInfo } from './PowerCard';
+import { PowerCard, type PowerBuyInfo } from './PowerCard';
+import { onActivateKey } from '../utils/onActivateKey';
 import { renderGameMarkdown } from '../data/transforms';
 import type { Discipline, ProjectPower, Playbook, PredatorType } from '../data/types';
 import type { GameData } from '../data/loader';
 import { getDisciplineConfig } from '../state/disciplineConfig';
 
-/* All rendered markdown is from Coterie's verified JSON parsers (trusted content) */
-
-/* A leading The/A/An is skipped so Powers file the same way the site's pipeline sorts them. */
+/* Same key as the Discipline level sort in clean-gdoc.mjs */
 const sortName = (name: string) => name.replace(/^(?:the|an?)\s+/i, '');
 const byPowerName = (a: string, b: string) => sortName(a).localeCompare(sortName(b));
 
@@ -47,7 +46,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
   onRemove?: { canRemove: boolean; handler: () => void };
 }) {
   const isCreation = !!creationToggle;
-  /* A kept Discipline (held outside the Playbook's list) arrives whole; creation can't add or drop its picks */
+  /* A kept Discipline (outside the Playbook's list) arrives whole; creation can't change its picks */
   const frozen = !!creationToggle?.kept;
   const isBuying = !!buyMode;
   const isSelected = creationToggle?.selected ?? false;
@@ -55,8 +54,6 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
   const showAvailable = useSignal((isCreation && isSelected) || isBuying);
   const showLocked = useSignal(false);
 
-  /* Project Powers: pickable for a selected/granted discipline in creation,
-     freely add/removable in edit/buy mode, read-only in play. */
   const ppMode: 'play' | 'creation' | 'edit' | null =
     isCreation ? (frozen ? 'play' : isSelected ? 'creation' : null)
     : isBuying ? 'edit'
@@ -76,7 +73,7 @@ function DisciplineSection({ discipline, creationToggle, maxFreePowers, hasOverl
 
   const toggleExpanded = () => { expanded.value = !expanded.value; };
 
-  /* Per-level pick tracking: 1 Power per accessible level, overlap bonus allows 1 extra at any level */
+  /* 1 Power per accessible level; the overlap bonus allows 1 extra at any level */
   const filledLevels = new Map<number, number>();
   for (const k of freeKnown) {
     filledLevels.set(k.power.level, (filledLevels.get(k.power.level) ?? 0) + 1);
@@ -273,7 +270,7 @@ function groupByLevel(entries: ProjectPowerWithStatus[]): [number, ProjectPowerW
   return [...m.entries()].sort((a, b) => a[0] - b[0]);
 }
 
-/* Collapsed by default: long Rituals/Ceremonies lists overwhelm players otherwise. */
+/* Collapsed by default: long Ritual and Ceremony lists overwhelm players */
 function PPLevelGroup({ level, entries, action }: {
   level: number;
   entries: ProjectPowerWithStatus[];
@@ -440,7 +437,6 @@ function creationGrants(data: GameData | null, pb: Playbook | null, pt: Predator
   if (!data || !pb) return null;
   const allSlugs = data.disciplines.map(d => d.slug);
 
-  /* Resolve Ghoul patron's Playbook for Discipline lookup */
   let patronPb: Playbook | null = null;
   if (pb.name === 'Ghoul' && char.ghoulPatron?.bloodline) {
     patronPb = data.playbooks.find(p => p.name === char.ghoulPatron!.bloodline) ?? null;
@@ -452,7 +448,7 @@ function creationGrants(data: GameData | null, pb: Playbook | null, pt: Predator
   const config = getDisciplineConfig(pb, allSlugs, patronPb, formerPb);
   const grantedSlugs = config.options.filter(o => o.granted).map(o => o.slug);
 
-  /* Resolve Predator Type discipline (Ghouls don't get one) */
+  /* Ghouls get no Predator Type Discipline */
   let ptSlug: string | null = null;
   let ptOverlaps = false;
   if (pt && pb.name !== 'Ghoul') {
@@ -465,14 +461,13 @@ function creationGrants(data: GameData | null, pb: Playbook | null, pt: Predator
     }
   }
 
-  /* Combine granted slugs: Playbook granted + PT granted (if not overlapping) */
   const allGranted = [...grantedSlugs];
   if (ptSlug && !ptOverlaps) allGranted.push(ptSlug);
   return { config, grantedSlugs, ptSlug, ptOverlaps, allGranted };
 }
 
 function CreationDisciplineList() {
-  /* Auto-include granted Disciplines after render; writing the character during render re-renders mid-pass */
+  /* After render: writing the character during render re-renders mid-pass */
   useSignalEffect(() => {
     const g = creationGrants(gameData.value, currentPlaybook.value, currentPredatorType.value, character.value);
     const selected = character.value.unlockedDisciplines;
@@ -502,13 +497,12 @@ function CreationDisciplineList() {
   const { config, grantedSlugs, ptSlug, ptOverlaps, allGranted } = grants;
   const selected = char.unlockedDisciplines;
 
-  /* Free picks beyond the granted ones. XP-bought access spends none and only leaves via its refund. */
+  /* XP-bought access spends no free pick and leaves only through its refund */
   const bought = new Set(char.purchases.flatMap(p => (p.type === 'discipline-access' ? [p.slug] : [])));
   const optionSlugs = new Set(config.options.map(o => o.slug));
   const userPickCap = Math.max(0, config.maxPicks - grantedSlugs.length);
   const userPickCount = selected.filter(s => !allGranted.includes(s) && !bought.has(s) && optionSlugs.has(s)).length;
 
-  /* Build the full options list: Playbook options + PT discipline if it doesn't overlap */
   const displayOptions = [...config.options];
   if (ptSlug && !ptOverlaps && !displayOptions.some(o => o.slug === ptSlug)) {
     displayOptions.push({ slug: ptSlug, exclusive: false, granted: true });
@@ -527,7 +521,6 @@ function CreationDisciplineList() {
       if (userPickCount >= userPickCap) return;
       current.push(slug);
     }
-    /* Drop only the deselected Discipline's picks; keep selections for Disciplines that survive. */
     const keptSlugs = new Set([...current, ...allGranted]);
     const keptDiscs = data!.disciplines.filter(d => keptSlugs.has(d.slug));
     const powerNames = new Set(keptDiscs.flatMap(d => d.powers.map(p => p.name)));

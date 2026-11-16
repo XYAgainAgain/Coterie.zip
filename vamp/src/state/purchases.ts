@@ -14,7 +14,7 @@ import type { GameData } from '../data/loader';
 const XP_CAP = 10;
 const STAT_FLOOR = -1;
 
-/* These BP 0 Playbooks can't raise BP with XP (blood-potency.md) */
+/* Can't raise BP with XP (blood-potency.md) */
 export const BP_LOCKED_PLAYBOOKS = new Set(['Thin-Blood', 'Ghoul']);
 
 /* XP, the change, and its ledger entry land in one write so a refund can't drift from the buy. */
@@ -132,7 +132,7 @@ function heldPowers(char: CharacterState): Set<string> {
   return new Set([...char.knownPowers, ...queued]);
 }
 
-/* Ghouls have no Predator Type, so a stale one on a Ghoul sheet grants nothing */
+/* Mirrors currentPredatorType in derived.ts */
 function ptDisciplineName(char: CharacterState, data: GameData): string | undefined {
   if (char.playbook === 'Ghoul') return undefined;
   return data.predatorTypes.find(pt => pt.name === char.predatorType)?.discipline;
@@ -155,8 +155,7 @@ function availableSlugs(char: CharacterState, data: GameData): Set<string> {
   return slugs;
 }
 
-/* Held Powers left short once `lost` is gone: a prerequisite names it and no other option
-   in that group still holds, given the post-refund Power keys and Discipline slugs. */
+/* Held Powers whose prerequisite group has no option left once `lost` is gone */
 function stranded(data: GameData, held: Set<string>, powers: Set<string>, discs: Set<string>, lost: PrereqOption): string[] {
   const isLost = (o: PrereqOption) => o.type === lost.type && prereqKey(o.name) === prereqKey(lost.name);
   const has = (o: PrereqOption) => {
@@ -177,7 +176,7 @@ function list(names: string[]): string {
   return `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
 }
 
-/* Why a refund would leave the sheet in a state XP could never have bought, or null if it's safe. */
+/* Why a refund would leave a state XP could never have bought; null when safe */
 export function refundBlocker(char: CharacterState, p: Purchase, data: GameData | null, creating = false): string | null {
   switch (p.type) {
     case 'move':
@@ -252,8 +251,7 @@ export function refundBlocker(char: CharacterState, p: Purchase, data: GameData 
   }
 }
 
-/* Merit, Flaw, and free Power allowances scale with BP during creation, so a refund
-   can't leave more picked than the lower BP grants. */
+/* Creation allowances scale with BP, so a refund can't leave more picked than the lower BP grants */
 function creationAllowanceBlocker(char: CharacterState, bp: number, data: GameData): string | null {
   const mf = char.merits.length + char.flaws.length;
   const mfCap = 2 + Math.max(1, bp);
@@ -287,14 +285,13 @@ function undoPatch(char: CharacterState, p: Purchase): Partial<CharacterState> {
   }
 }
 
-/* Refunds the logged buys a reset just wiped out, so their XP isn't stranded with nothing to show for it */
+/* Refunds the logged buys a reset wiped out, so their XP isn't stranded */
 export function refundWiped(char: CharacterState, wiped: (p: Purchase) => boolean): Pick<CharacterState, 'purchases' | 'xp'> {
   const gone = char.purchases.filter(wiped).reduce((sum, p) => sum + p.xpCost, 0);
   return { purchases: char.purchases.filter(p => !wiped(p)), xp: Math.min(XP_CAP, char.xp + gone) };
 }
 
-/* Every logged buy undone, latest first, for re-bases that restart the XP pool: the XP goes
-   back into the pool, so what it bought has to go too. */
+/* The XP returns to a restarted pool, so what it bought goes too */
 export function undoAllPurchases(char: CharacterState): Partial<CharacterState> {
   let cur = char;
   for (const p of [...char.purchases].reverse()) cur = { ...cur, ...undoPatch(cur, p) };
@@ -311,13 +308,12 @@ export function rebasedXP(char: CharacterState): number {
   return startingXPPool(char) - char.merits.reduce((sum, m) => sum + parseXPValue(m.xpCost), 0);
 }
 
-/* What a re-base dropped and why, for the toast: a Power or Ritual names whatever it needed */
+/* For the re-base toast; a prereq drop names what it needed */
 export type FitDrop =
   | { name: string; kind: 'power' | 'merit' | 'flaw'; reason: 'bp' | 'xp' }
   | { name: string; kind: 'power'; reason: 'prereq'; needs: string };
 
-/* After an Age Bracket re-base in creation, drops the free picks its BP can't hold, latest first,
-   so the change always lands. Merits go before Flaws since dropping one frees XP. */
+/* Drops the free picks the re-based BP can't hold, latest first; Merits go before Flaws since dropping one frees XP */
 export function fitToBracket(char: CharacterState, data: GameData | null): { patch: Partial<CharacterState>; drops: FitDrop[] } {
   const drops: FitDrop[] = [];
   let knownPowers = char.knownPowers;
@@ -390,7 +386,7 @@ export function fitToBracket(char: CharacterState, data: GameData | null): { pat
   return { patch: { knownPowers, knownProjectPowers, merits, flaws, xp }, drops };
 }
 
-/* Edit-mode Remove needs the Discipline emptied first, queued Powers included, so nothing strands. */
+/* Queued Powers count too, so nothing strands */
 export function disciplineRemoveBlocker(char: CharacterState, slug: string, data: GameData | null): string | null {
   const disc = data?.disciplines.find(d => d.slug === slug);
   if (!disc) return null;
@@ -418,8 +414,7 @@ export const wipedByPlaybookChange = (p: Purchase) =>
 
 export const SEMIMORTAL_PLAYBOOKS = new Set(['Ghoul', 'Thin-Blood']);
 
-/* Everything an Age Bracket pick cascades into: BP, Humanity, and a fresh XP pool (less held
-   Merit costs), which undoes every buy since its XP goes back in */
+/* The fresh XP pool undoes every buy, since its XP goes back in */
 export function ageBracketPatch(
   char: CharacterState,
   bracket: { name: string; startingBloodPotency: number; startingHumanity: string },
@@ -440,7 +435,6 @@ export function ageBracketPatch(
 export const isOsirianSidegrade = (from: string, to: string) =>
   to === 'Osirian' && !!from && !FORMER_PLAYBOOK_EXCLUDED.has(from);
 
-/* Strips Disciplines along with their Powers, Project Powers, and any buys or queued buys for them */
 function withoutDisciplines(char: CharacterState, slugs: Set<string>, data: GameData): Partial<CharacterState> {
   const keptPowers = new Set(data.disciplines
     .filter(d => !slugs.has(d.slug) && char.unlockedDisciplines.includes(d.slug))
@@ -461,7 +455,7 @@ function withoutDisciplines(char: CharacterState, slugs: Set<string>, data: Game
   };
 }
 
-/* XP back from every ledger buy or queued buy `next` no longer holds; a taken-back gain is negative */
+/* A taken-back gain is negative */
 function ledgerReturn(char: CharacterState, next: CharacterState): number {
   return char.purchases.filter(p => !next.purchases.includes(p)).reduce((sum, p) => sum + p.xpCost, 0)
     + char.pendingUpgrades.filter(u => !next.pendingUpgrades.includes(u)).reduce((sum, u) => sum + u.xpCost, 0);
@@ -469,8 +463,7 @@ function ledgerReturn(char: CharacterState, next: CharacterState): number {
 
 const clampXP = (xp: number) => Math.min(XP_CAP, Math.max(0, xp));
 
-/* The Predator Type Discipline's free picks survive a switch as far as BP and the new Playbook's
-   overlap bonus hold them, latest dropped first, like fitToBracket; bought and queued ones stay unless stranded */
+/* Free picks stay as far as BP and the overlap bonus allow (latest dropped first); bought and queued ones stay unless stranded */
 function ptPicksKept(char: CharacterState, to: string, ptDisc: Discipline | undefined, unlocked: string[], data: GameData | null) {
   if (!ptDisc || !data) return { powers: new Set<string>(), projectPowers: new Set<string>(), queued: new Set<string>() };
   const onDisc = (name: string) => ptDisc.powers.find(pw => pw.name === name);
@@ -508,13 +501,12 @@ function ptPicksKept(char: CharacterState, to: string, ptDisc: Discipline | unde
 
 export interface PlaybookSwitch {
   patch: Partial<CharacterState>;
-  /* Confirm text naming everything lost; null when nothing is */
+  /* null when nothing is lost */
   notice: string | null;
   sidegrade: boolean;
 }
 
-/* The whole Playbook switch: a side-grade into Osirian keeps every pick, anything else re-creates
-   the Playbook-bound parts. Merits and Flaws stay unless the new Playbook makes them illegal. */
+/* A side-grade into Osirian keeps every pick; Merits and Flaws stay unless the new Playbook makes them illegal */
 export function playbookSwitchPatch(char: CharacterState, to: string, data: GameData | null): PlaybookSwitch {
   const sidegrade = isOsirianSidegrade(char.playbook, to);
   const lost: string[] = [];
@@ -550,8 +542,7 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
       startingDisciplines: withBardo(next.startingDisciplines.length ? next.startingDisciplines : next.unlockedDisciplines),
     };
   } else {
-    /* Archetypes and Playbook Discipline picks belong to the Playbook; a Custom spread and the Predator
-       Type (with its Discipline picks, as far as they fit) don't (a Ghoul has no Predator Type) */
+    /* Archetypes and Playbook Discipline picks belong to the Playbook; a Custom spread and the Predator Type don't */
     const keepStats = char.archetypeName === 'Custom';
     const oldPT = char.playbook === 'Ghoul' ? '' : char.predatorType;
     const predatorType = to === 'Ghoul' ? '' : oldPT;
@@ -605,8 +596,7 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
   const entering = !sidegrade && SEMIMORTAL_PLAYBOOKS.has(to) && !!semimortal;
   const leaving = !sidegrade && !SEMIMORTAL_PLAYBOOKS.has(to) && char.ageBracket === 'Semimortal';
 
-  /* Only what the new Playbook changes is judged, so Discipline picks still being remade can't
-     cost an entry; one already illegal before the switch isn't its doing. */
+  /* Only what the switch changes is judged; an entry already illegal before it isn't its doing */
   const dropped: string[] = [];
   const probeBp = entering ? semimortal!.startingBloodPotency : char.bp;
   const breaks = (kind: 'merit' | 'flaw', e: { name: string; selection?: string }, probe: CharacterState) =>
@@ -642,8 +632,8 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
       || (p.type === 'bane' && goneBanes.has(p.name)))),
   };
 
-  /* Ledgered gains and spends settle through ledgerReturn; the rest came from the creation
-     pool, so Merits refund their cost and Flaw, Bane, and Clan Bane XP leaves with the pool */
+  /* Ledgered rows settle through ledgerReturn; the rest came from the creation pool, so Merits
+     refund their cost and Flaw, Bane, and Clan Bane XP leaves with the pool */
   const ledgered = new Set(char.purchases.flatMap(p =>
     p.type === 'merit' || p.type === 'flaw' || p.type === 'bane' ? [`${p.type}:${p.name}`] : []));
   const clanBuy = char.purchases.find(p => p.type === 'clan-bane');
@@ -660,8 +650,7 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
   next.xp = clampXP(char.xp + ledgerReturn(char, next) + meritRefund
     + poolOf(next, next.baneChoice) - poolOf(char, fromChoice));
 
-  /* Entering or leaving Semimortal re-bases the pool. Kept Merits, Flaws, and Banes fold into it,
-     so their ledger rows go without being undone; every other buy is undone. */
+  /* Entering or leaving Semimortal re-bases the pool: kept Merits, Flaws, and Banes fold in, every other buy is undone */
   const undone: string[] = [];
   if (entering || leaving) {
     const held = (p: Purchase) =>
@@ -712,8 +701,7 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
     const as = to ? ` as ${/^[AEIOU]/.test(to) ? 'an' : 'a'} ${to}` : '';
     sentences.push(`You can't keep ${list(dropped)}${as}, so ${dropped.length > 1 ? 'they go' : 'it goes'} too.`);
   }
-  /* Defaults moving or XP rising costs nothing, so only a real loss, a chosen Age Bracket, or a
-     BP or Humanity set away from its default asks */
+  /* Only a real loss, a chosen Age Bracket, or a non-default BP or Humanity moving asks */
   const ageLost = !!char.ageBracket && next.ageBracket !== char.ageBracket;
   const moved = (k: 'bp' | 'humanity') => next[k] !== char[k] && char[k] !== BLANK_CHARACTER[k];
   const needsAsk = sidegrade || ageLost || next.xp < char.xp || moved('bp') || moved('humanity')
@@ -726,8 +714,7 @@ export function playbookSwitchPatch(char: CharacterState, to: string, data: Game
   return { patch, notice: needsAsk ? sentences.join(' ') : null, sidegrade };
 }
 
-/* A new former Playbook re-opens a brand-new Osirian's 1 pick, so the old pool's
-   Disciplines leave unless they were bought with XP */
+/* A new former Playbook re-opens the 1 pick, so the old pool's unbought Disciplines leave */
 export function formerPlaybookPatch(char: CharacterState, former: string, data: GameData | null): Partial<CharacterState> {
   if (!data || former === char.formerPlaybook) return { formerPlaybook: former };
   const pool = new Set(osirianFormerPool(char, data) ?? []);
@@ -737,8 +724,7 @@ export function formerPlaybookPatch(char: CharacterState, former: string, data: 
   return { ...stripped, formerPlaybook: former, xp: clampXP(char.xp + ledgerReturn(char, { ...char, ...stripped })) };
 }
 
-/* The XP step's fresh creation pool. Merit, Flaw, and Bane rows fold into it; buys still held
-   stay on the ledger and are charged against it, so a re-base never makes them free. */
+/* Merit, Flaw, and Bane rows fold into the fresh pool; held buys stay charged against it */
 export function xpStepRebase(char: CharacterState): Pick<CharacterState, 'startingDisciplines' | 'xp' | 'purchases' | 'pendingUpgrades'> {
   const held = (p: Purchase) => {
     switch (p.type) {
@@ -760,7 +746,7 @@ export function xpStepRebase(char: CharacterState): Pick<CharacterState, 'starti
   };
 }
 
-/* XP a refund would burn against the 10 XP hard cap */
+/* XP a refund would burn against the cap */
 export function refundOverflow(xp: number, cost: number): number {
   return Math.max(0, xp + cost - XP_CAP);
 }
@@ -774,8 +760,8 @@ export function refundPurchase(id: string): string | null {
   const blocker = refundBlocker(cur, p, gameData.value, creating);
   if (blocker) return blocker;
   const undo = undoPatch(cur, p);
-  /* Creation XP is pool minus spent, and a BP refund can shrink the pool, so keep spent honest.
-     Merits, Flaws, Banes, and Both Clan Banes only enter the ledger in play, so they skip the pool. */
+  /* A BP refund can shrink the creation pool, so recompute pool minus spent; Merits, Flaws,
+     Banes, and Both Clan Banes only reach the ledger in play. */
   const xp = creating && p.type !== 'merit' && p.type !== 'flaw' && p.type !== 'bane' && p.type !== 'clan-bane'
     ? startingXPPool({ ...cur, ...undo }) - (startingXPPool(cur) - cur.xp - p.xpCost)
     : cur.xp + p.xpCost;

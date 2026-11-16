@@ -10,11 +10,10 @@ import { HavenFeatureSelector, CoterieMovesList } from '../right-panel/CoteriePa
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
-/* Full stat names overflow the rail; the three-letter forms are the canonical abbreviations. */
+/* Full stat names overflow the rail */
 const STAT_ABBR: Record<string, string> = { Blood: 'BLD', Shadow: 'SHA', Resolve: 'RES', Demeanor: 'DEM', Wits: 'WIT' };
 
-/* Per-device collapse state for the briefing sections + MQC, keyed by section id.
-   Undefined = never touched, so each section falls back to its own default. */
+/* Per-device collapse state keyed by section id; undefined = each section's own default */
 const RAIL_SECTIONS_KEY = 'vamp-st-rail-sections';
 
 function loadRailSections(): Record<string, boolean> {
@@ -55,8 +54,7 @@ function HungerPips({ value }: { value: number }) {
   );
 }
 
-/* Controlled collapsible carrying one slab of the Coterie briefing; default collapsed so
-   the ST opens detailed reading deliberately. Height animates via grid 0fr→1fr. */
+/* Default collapsed, so the ST opens detailed reading deliberately */
 function RailSection({ id, title, defaultOpen, children }: {
   id: string;
   title: string;
@@ -81,8 +79,7 @@ function RailSection({ id, title, defaultOpen, children }: {
   );
 }
 
-/* Read-only mirror of the player's Coterie tab: Type description, Haven, and Coterie Moves.
-   Interactive controls (member management, consent, code) are deliberately omitted. */
+/* Read-only mirror of the player's Coterie tab; member management, consent, and code are deliberately omitted */
 function CoterieBriefing() {
   const cot = coterieState.value;
   const data = gameData.value;
@@ -94,7 +91,6 @@ function CoterieBriefing() {
     <div class="vamp-st-briefing">
       {coterieType && (
         <RailSection id="type" title="About">
-          {/* Trusted parser JSON, same source the player panel renders. */}
           <div class="vamp-rpanel-field__body"
             dangerouslySetInnerHTML={{ __html: renderGameMarkdown(coterieType.description) }}
           />
@@ -144,7 +140,7 @@ function RosterCard({ code, entry }: { code: string; entry: StRosterEntry }) {
   const expanded = useSignal(false);
   const v = entry.vitals!;
   const disciplines = gameData.value?.disciplines;
-  /* Escalation to the full sheet is a new tab, per §12.3; only consented cards link out. */
+  /* Only consented cards link out */
   const openSheet = () => window.open(`/vamp/${code}/${entry.slug}`, '_blank', 'noopener');
 
   return (
@@ -188,7 +184,7 @@ function RosterCard({ code, entry }: { code: string; entry: StRosterEntry }) {
         </span>
       </div>
 
-      {/* Always mounted so height can animate (grid 0fr→1fr); inner is clipped when closed. */}
+      {/* Always mounted so the height can animate */}
       <div class={`vamp-st-card__expand-wrap ${expanded.value ? 'is-open' : ''}`} aria-hidden={!expanded.value}>
         <div class="vamp-st-card__expand">
           <div class="vamp-st-card__stats">
@@ -226,8 +222,7 @@ function RosterCard({ code, entry }: { code: string; entry: StRosterEntry }) {
   );
 }
 
-/* Rail-bottom Masquerade Clock: collapsed = a slim name + count bar; expanded = the full
-   clock (left-click fills, right-click unfills). Same per-device persistence as the sections. */
+/* Left-click fills, right-click unfills; persists per device like the sections */
 function MasqueradeDial() {
   const open = railSectionOpen('mqc', true);
   const mc = masqueradeClock.value;
@@ -261,7 +256,6 @@ export function StRosterRail({ code, roster }: { code: string; roster: StRosterE
 
   return (
     <aside class="vamp-st-rail">
-      {/* Pinned chronicle header: role + join code, Coterie name, compact Coterie stats. */}
       <div class="vamp-st-rail__top">
         <div class="vamp-st-rail__idrow">
           <span class="vamp-st-rail__eyebrow">Storyteller</span>
@@ -278,7 +272,6 @@ export function StRosterRail({ code, roster }: { code: string; roster: StRosterE
         </div>
       </div>
 
-      {/* Briefing sections + roster share one vertical scroll; the rail never scrolls sideways. */}
       <div class="vamp-st-rail__scroll">
         <CoterieBriefing />
 

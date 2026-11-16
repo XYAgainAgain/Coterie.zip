@@ -16,8 +16,7 @@ import { settingsOpen, settingsTab } from '../state/settings';
 import { StRosterRail } from '../components/st/StRosterRail';
 import { StCanvas } from '../components/st/StCanvas';
 
-/* Coterie-scoped Storyteller dashboard. Gated on storytellerUid == uid; a non-ST is bounced
-   to home. Loads the live Coterie doc (dials), the ST-state doc, and the roster. */
+/* Gated on storytellerUid == uid; a non-ST is bounced home */
 export function StDashboard({ coterieCode }: { coterieCode?: string }) {
   const resolving = useSignal(true);
   const error = useSignal<string | null>(null);
@@ -46,11 +45,10 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
       }
       code.value = c;
       document.title = `Storyteller: ${gate.typeName || c}`;
-      await loadCoterie(c);   // live subscription drives the rail dials
-      await loadStState(c);   // ST-private layout + notes (blank until rules deploy)
+      await loadCoterie(c);
+      await loadStState(c);
       if (cancelled) return;
-      /* Roster follows the live member list: a join or leave on the Coterie doc re-subscribes,
-         keyed on member IDs so summary-only updates (Hunger, name) don't churn listeners. */
+      /* Keyed on member IDs, so summary-only updates (Hunger, name) don't churn listeners */
       let memberKey: string | null = null;
       stopRoster = effect(() => {
         if (activeCoterie.value !== c) return;
@@ -72,14 +70,13 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
       cancelled = true;
       stopRoster?.();
       unsubRoster?.();
-      flushStState();   // commit any pending ST-state edit before detaching
+      flushStState();   // commits pending edits before the reset
       resetStState();
       stopCoterieListener();
     };
   }, [coterieCode]);
 
-  /* Live re-gate: a kick-vote or step-down from another tab clears storytellerUid on the
-     subscribed Coterie doc; bounce instead of leaving a dead dashboard open. */
+  /* A kick-vote or step-down in another tab clears storytellerUid; bounce rather than strand a dead dashboard */
   useEffect(() => effect(() => {
     const stUid = coterieState.value.storytellerUid;
     if (resolving.value || !code.value || activeCoterie.value !== code.value) return;
@@ -89,9 +86,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     }
   }), []);
 
-  /* Reskin only the /st route from the per-Coterie theme, reusing the player-sheet engine's
-     DOM apply/clear. The lifecycle effect defers to us while mounted; cleanup restores the
-     device theme so players' own pages are untouched. */
+  /* Reskins only /st; the lifecycle effect defers while mounted, and cleanup restores the device theme */
   useLayoutEffect(() => {
     const dispose = effect(() => {
       const ct = stState.value.theme;
@@ -100,15 +95,14 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     return () => { dispose(); clearCustomTheme(theme.value); };
   }, []);
 
-  /* Declared AFTER the theme effect: cleanups run in declaration order, so this flips false last and
-     customThemeLifecycle re-applies the player theme. Layout effects land it before the next paint. */
+  /* Declared AFTER the theme effect: cleanups run in declaration order, so this flips false last
+     and customThemeLifecycle re-applies the player theme before the next paint. */
   useLayoutEffect(() => {
     stDashboardActive.value = true;
     return () => { stDashboardActive.value = false; };
   }, []);
 
-  /* T cycles the theme on /st (−/+/F already bind globally via TextRocker). Delegates to the
-     shared cycleTheme so T, the header eye, and the Settings presets stay one unified model. */
+  /* T cycles the theme on /st (−/+/F bind globally in TextRocker); the shared cycleTheme keeps one model */
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -122,7 +116,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  /* Rail width is a display preference, so it stays device-local (not stState). */
+  /* Device-local display preference, not stState */
   const railW = useSignal(Math.min(28, Math.max(16, parseFloat(localStorage.getItem('vamp-st-rail-w') ?? '') || 16)));
   function onSplitDown(e: PointerEvent) {
     e.preventDefault();

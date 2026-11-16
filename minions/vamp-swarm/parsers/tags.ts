@@ -7,9 +7,7 @@ import type { Tag } from '../schemas/tags.js';
 const SOURCE = 'docs/storyteller/items-and-tags.md';
 const TABLE_HEADING = 'Master Tag Table';
 
-/* The bold-tag-table-column cleaner rule wraps each TAG cell in **...**, and the
-   appendix extractor escapes the one [Trespasser] sentinel to \[. Strip both so
-   the stored name is the bare, canonical tag (e.g. [Trespasser]-Warded). */
+/* The cleaner bolds each TAG cell and the extractor escapes [Trespasser] to \[; strip both */
 function stripTagName(raw: string): string {
   return raw.trim().replace(/^\*\*/, '').replace(/\*\*$/, '').replace(/^\\/, '').trim();
 }
@@ -18,8 +16,7 @@ export function parseTags(repoRoot: string): Tag[] {
   const src = readMarkdown(resolve(repoRoot, SOURCE));
   const tokens = tokenize(src);
 
-  /* Anchor on the heading text, not its depth, so a future heading-level shift
-     in the page doesn't silently break parsing. */
+  /* Anchored on heading text, not depth, so a heading-level shift can't silently break parsing */
   let seenHeading = false;
   let table: Tokens.Table | undefined;
   for (const token of tokens) {

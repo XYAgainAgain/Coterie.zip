@@ -6,8 +6,7 @@ import { debounce } from '../../../utils/debounce';
 
 // All rendered markdown is ST-authored note content (trusted, same XSS boundary as player Notes)
 
-/* One ST Note, rendered as markdown; double-click swaps to a debounced editor (mirrors the
-   player Notebook's maximized note). Escape reverts to the last saved text. */
+/* Double-click opens a debounced editor (mirrors the player Notebook); Escape reverts to the last save */
 export function StNotesTile({ noteId }: { noteId: string }) {
   const note = stState.value.notes.find(n => n.id === noteId);
   const editing = useSignal(false);
@@ -28,8 +27,7 @@ export function StNotesTile({ noteId }: { noteId: string }) {
 
   if (!note) return <p class="vamp-st-tile__empty">This note was deleted.</p>;
 
-  /* Resync from the store while viewing (external change / Coterie switch), matching the
-     player Notebook's in-render resync so a stale draft can't overwrite fresh text. */
+  /* Resync while viewing, as the player Notebook does, so a stale draft can't overwrite fresh text */
   if (!editing.value) { draft.value = note.text; saved.current = note.text; }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -49,7 +47,7 @@ export function StNotesTile({ noteId }: { noteId: string }) {
           onKeyDown={handleKeyDown}
           spellcheck
         />
-        {/* mousedown-preventDefault keeps textarea focus so onBlur can't exit edit mid-confirm. */}
+        {/* mousedown-preventDefault keeps textarea focus, so onBlur can't exit mid-confirm */}
         <button
           class={`vamp-st-notes__trash ${confirmDel.value ? 'is-danger' : ''}`}
           onMouseDown={(e) => e.preventDefault()}

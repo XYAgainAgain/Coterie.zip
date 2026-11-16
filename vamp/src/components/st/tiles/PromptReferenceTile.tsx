@@ -12,8 +12,7 @@ interface StPrompts {
   stMoves: StMoveCategory[];
 }
 
-/* Module-scoped so the fetch runs once per session even as the tile mounts/unmounts on
-   drag; the promise is shared, the result cached. */
+/* Module-scoped so the fetch runs once per session while the tile remounts on drag */
 const prompts = signal<StPrompts | null>(null);
 const loadError = signal(false);
 let inFlight: Promise<void> | null = null;
@@ -28,8 +27,7 @@ function loadPrompts(): Promise<void> {
   return inFlight;
 }
 
-/* The Move lists bold Game Terms in corebook markdown; strip the emphasis for a compact
-   plain-text reference (asterisks and backticks only). */
+/* Strips asterisks and backticks for a plain-text reference */
 function plain(s: string): string {
   return s.replace(/\*\*\*|\*\*|\*|`/g, '');
 }

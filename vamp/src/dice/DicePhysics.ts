@@ -16,7 +16,7 @@ const DICE_RESTITUTION = 0.6;
 const WALL_FRICTION = 0.1;
 const WALL_RESTITUTION = 0.85;
 
-/* Slightly inside camera frustum (FOV 24° at Y=40 sees ±8.5 units) so bounces are visible */
+/* FOV 24° at Y=40 sees ±8.5 units, so this sits just inside the frustum */
 const FRUSTUM_SIZE = 16.5;
 const WALL_HEIGHT = 20;
 const WALL_THICKNESS = 2;
@@ -167,7 +167,6 @@ export class DicePhysics {
       (Math.random() - 0.5) * THROW_SPIN * 1.5,
     );
 
-    /* Random initial orientation for visual variety */
     const axis = new CANNON.Vec3(Math.random(), Math.random(), Math.random());
     axis.normalize();
     body.quaternion.setFromAxisAngle(axis, Math.random() * Math.PI * 2);
@@ -222,7 +221,7 @@ export class DicePhysics {
     });
   }
 
-  /* Save/restore for pre-simulation: snapshot body states, fast-forward, then rewind */
+  /* For pre-simulation: snapshot, fast-forward, rewind */
   saveBodyStates(): Array<{ pos: CANNON.Vec3; vel: CANNON.Vec3; angVel: CANNON.Vec3; quat: CANNON.Quaternion }> {
     return this.bodies.map(({ body }) => ({
       pos: body.position.clone(),

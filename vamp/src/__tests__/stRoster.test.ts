@@ -68,8 +68,8 @@ describe('partitionDebts (ST-POV columns)', () => {
 describe('rosterDebtGroups (Debt Tracker aggregation)', () => {
   it('groups only consented members that carry debts, pre-split per column', () => {
     const roster = [
-      entry('locked', false, [debt('x', 'owed')]),   // excluded: not consented
-      entry('empty', true, []),                       // excluded: no debts
+      entry('locked', false, [debt('x', 'owed')]),
+      entry('empty', true, []),
       entry('moe', true, [debt('a', 'owed'), debt('b', 'owe')]),
     ];
     const groups = rosterDebtGroups(roster);

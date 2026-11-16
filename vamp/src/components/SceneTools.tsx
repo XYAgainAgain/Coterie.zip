@@ -10,11 +10,10 @@ import { forceToast } from '../state/toasts';
 
 export const staked = signal(false);
 
-/* Sync the dim-everything body class to the signal so the button and the S shortcut agree. */
+/* So the button and the S shortcut agree */
 effect(() => { document.body.classList.toggle('vamp-staked', staked.value); });
 
-/* In a Coterie, Initiative is table-owned on the member entry (the ST edits the same value
-   from the Initiative ladder); solo characters keep the old local string. */
+/* In a Coterie, Initiative lives on the member entry, shared with the ST's ladder; solo stays local */
 function inCoterieNow(): boolean {
   const cid = activeCharacterId.value;
   return !!activeCoterie.value && !!cid && coterieState.value.members.some(m => m.characterId === cid);
@@ -37,7 +36,6 @@ function activateOnKey(e: KeyboardEvent, fn: () => void): void {
 
 export function SceneTools() {
   const char = character.value;
-  /* Coterie members read/write Initiative through their member entry; solo play stays local. */
   const inCoterie = inCoterieNow();
   const myInit = inCoterie
     ? coterieState.value.members.find(m => m.characterId === activeCharacterId.value)?.initiative ?? null

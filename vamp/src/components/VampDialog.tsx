@@ -1,8 +1,7 @@
 import { useRef, useEffect, useId } from 'preact/hooks';
 import { activeDialog, closeDialog } from '../state/dialog';
 
-/* Singleton themed modal driven by activeDialog, mounted once near the app root.
-   Replaces the native browser dialogs that trip the "block this page" prompt on repeat use. */
+/* Mounted once near the app root; native dialogs trip the "block this page" prompt on repeat use */
 export function VampDialog() {
   const req = activeDialog.value;
   const dlgRef = useRef<HTMLDialogElement>(null);

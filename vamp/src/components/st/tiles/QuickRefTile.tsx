@@ -1,7 +1,6 @@
 import { RulesPanel } from '../../right-panel/RulesPanel';
 
-/* The full How-to-Coterie rules, rendered exactly as the player sheet's right-panel Rules
-   tab (same component, same rulesCache source). Scrolls within the tile. */
+/* Same component and rulesCache source as the player's Rules tab */
 export function QuickRefTile() {
   return (
     <div class="vamp-st-quickref">

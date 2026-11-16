@@ -31,7 +31,7 @@ export interface RollBreakdown {
   advantage: 'advantage' | 'disadvantage' | 'flat';
 }
 
-/* Foundry convention: Ctrl/Cmd+Click forces Advantage, Alt+Click forces Disadvantage. */
+/* Foundry convention */
 export function forcedAdvantage(e: MouseEvent): 'advantage' | 'disadvantage' | undefined {
   if (e.ctrlKey || e.metaKey) return 'advantage';
   if (e.altKey) return 'disadvantage';
@@ -43,7 +43,6 @@ export interface RollOptions {
   bare?: boolean;   /* 2d6 + stat only: no Forward/Ongoing/Hunger, and Forwards are not spent */
 }
 
-/* Shift+click rolls bare, alongside the Ctrl/Alt Advantage modifiers. */
 export function rollOptionsFromEvent(e: MouseEvent): RollOptions {
   return { forced: forcedAdvantage(e), bare: e.shiftKey || undefined };
 }
@@ -74,7 +73,7 @@ export function rollMove(statName: StatName, opts: RollOptions = {}): RollBreakd
     dropped = [];
   }
 
-  /* Inner Song: two sixes on the kept dice grant a moment of clarity and the Bane penalty lifts. */
+  /* Inner Song: two kept sixes lift the Bane penalty */
   if (baneMod !== 0 && kept.every(d => d === 6)) baneMod = 0;
   const totalMod = forwardMod + ongoingMod + hungerMod + baneMod;
   const diceTotal = kept.reduce((a, b) => a + b, 0);
@@ -134,7 +133,6 @@ export const TIER_COLORS: Record<ResultTier, TierColors> = {
 let rolling = false;
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-/* Animate (or audio-only / skip) a known set of die faces through the shared engine. */
 async function animateDice(dice: number[]): Promise<void> {
   const engine = diceEngine.value;
   if (!engine) return;
@@ -218,7 +216,7 @@ function formatMod(value: number): string {
   return value >= 0 ? `+${value}` : `${value}`;
 }
 
-/* Inlined so the Fanged Failure icon paints instantly (an <img> decode pops on a quick toast). */
+/* Inlined so the icon paints instantly; an <img> decode pops on a quick toast */
 export const FANGS_D = 'M166.594,96.28C124.604,134.82 68.824,171.255 19.124,182.28C59.262,196.486 126.714,200.888 172.406,191.812L173.626,191.406L173.626,191.594C173.832,191.551 174.044,191.512 174.25,191.469C227.51,222.795 268.468,223.651 325.25,191.469C325.506,191.555 325.774,191.632 326.03,191.719L326,191.405L333.594,194.03C333.699,194.06 333.801,194.096 333.906,194.125C378.116,206.413 436.81,203.24 488.186,182.155C428.662,172.507 363.316,130.542 333.094,96.281C277.592,135.904 222.094,128.428 166.594,96.281L166.594,96.28ZM28.72,206.688C40.346,229.006 61.332,264.328 93.625,301.501C92.075,283.337 91.11,265.556 90.595,248.876C68.415,237.611 47.597,223.596 28.719,206.688L28.72,206.688ZM475.875,214.22C455.325,228.953 432.775,241.535 408.937,251.844C408.33,269.59 407.205,288.527 405.437,307.781C439.413,272.866 462.27,238.177 475.875,214.221L475.875,214.22ZM153.562,217.406C138.528,221.126 123.548,222.261 109,221.562C108.884,261.019 111.945,311.616 119.22,358.844C124.474,392.964 132.217,425.032 141.594,449.031L153.564,217.407L153.562,217.406ZM346.062,217.406L358.032,449.031C367.408,425.033 375.152,392.965 380.406,358.845C387.68,311.617 390.741,261.02 390.626,221.565C376.072,222.262 361.102,221.13 346.063,217.407L346.062,217.406ZM330.406,276.5C277.326,287.405 221.691,287.898 169.25,276.53L164.812,362.563C214.455,385.721 283.232,385.023 334.812,362.063L330.406,276.5Z';
 
 export function showRollToast(breakdown: RollBreakdown): void {
@@ -227,7 +225,7 @@ export function showRollToast(breakdown: RollBreakdown): void {
   const colors = TIER_COLORS[tier];
 
   const hasStat = statName !== '';
-  /* Fanged Failures (snake eyes) auto-fail, so bonuses don't count: strike them; the fangs icon replaces the total. */
+  /* Fanged Failures (snake eyes) auto-fail: bonuses are struck and the fangs replace the total */
   const fanged = tier === 'fanged';
   const modClass = fanged ? 'vamp-roll-toast__mod vamp-roll-toast__struck' : 'vamp-roll-toast__mod';
   const statClass = fanged ? 'vamp-roll-toast__stat vamp-roll-toast__struck' : 'vamp-roll-toast__stat';
@@ -288,8 +286,7 @@ interface CheckRoll {
   advantage: AdvantageState;
 }
 
-/* Single-die check (Hunger/Remorse). Advantage/Disadvantage roll the d6 twice and
-   keep the higher/lower; no Forward/Ongoing modifiers apply (rolling-dice.md). */
+/* Advantage/Disadvantage roll the d6 twice; no Forward/Ongoing applies (rolling-dice.md) */
 function rollSingleCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
   const advantage = forced ?? checkAdvantage.value;
   if (advantage === 'advantage' || advantage === 'disadvantage') {
@@ -313,8 +310,7 @@ function rollCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
   return check;
 }
 
-/* Resolve a Hunger Check result against current Hunger, applying +1 on failure.
-   At 0 Hunger, only a 6 is safe (hunger.md); otherwise you must roll over Hunger. */
+/* At 0 Hunger only a 6 is safe (hunger.md); otherwise roll over Hunger. Failure adds 1. */
 function applyHungerResult(value: number): boolean {
   const hunger = character.value.hunger;
   const safe = hunger === 0 ? value === 6 : value > hunger;

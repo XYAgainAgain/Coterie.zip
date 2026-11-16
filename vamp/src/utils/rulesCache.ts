@@ -21,7 +21,7 @@ function parseRulesMarkdown(raw: string): ParsedRules {
   return { title, intro, sections };
 }
 
-/* Pre-render all markdown sections so the Rules tab opens instantly */
+/* So the Rules tab opens instantly */
 function prerender(parsed: ParsedRules): ParsedRules {
   return {
     title: renderGameMarkdown(parsed.title),

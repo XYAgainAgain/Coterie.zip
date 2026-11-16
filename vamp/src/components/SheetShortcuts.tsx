@@ -9,25 +9,23 @@ import { cycleTheme } from '../state/themeCycle';
 import { settingsOpen, settingsTab } from '../state/settings';
 import { staked } from './SceneTools';
 
-/* The printed letter when the layout is Latin (so AZERTY/Dvorak keep their labels), else the
-   physical key, so Hebrew or Cyrillic layouts still reach the shortcuts. */
+/* The printed letter on Latin layouts (AZERTY, Dvorak), else the physical key so Hebrew or Cyrillic still work */
 export function shortcutLetter(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
   const key = e.key.toLowerCase();
   if (/^[a-z]$/.test(key)) return key;
   return e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : key;
 }
 
-/* Sheet-scoped keyboard shortcuts (owner sheet only). Suppressed while typing, in a modal,
-   or during the guide. Text size/font keys (−/+/0/f) stay with TextRocker. */
+/* Owner sheet only; the text size and font keys stay with TextRocker */
 export function SheetShortcuts() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      /* Settings suppresses shortcuts, except the Keys tab — there you can try them while reading them. */
+      /* Settings suppresses shortcuts except on its Keys tab, where they can be tried while read */
       if (isTypingContext(e.target) || activeDialog.value || guideActive.value) return;
       if (settingsOpen.value && settingsTab.value !== 'keys') return;
 
-      /* e.code (Digit1/Numpad1), not e.key — Shift turns the digit into a symbol. */
+      /* e.code, not e.key: Shift turns the digit into a symbol */
       const digit = e.code.startsWith('Digit') ? e.code.slice(5)
         : e.code.startsWith('Numpad') ? e.code.slice(6) : '';
       if (digit >= '1' && digit <= '5') {

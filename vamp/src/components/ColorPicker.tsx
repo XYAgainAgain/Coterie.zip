@@ -1,8 +1,6 @@
 import { useReducer, useRef } from 'preact/hooks';
 
-/* In-panel HSV color picker: a saturation/value field plus a hue strip, fully themeable
-   (no native OS picker). Emits "#rrggbb" on every drag. The hex text field lives in the
-   parent so this stays focused on the visual pick. */
+/* Themeable HSV picker, no native OS picker; emits #rrggbb on every drag, and the parent owns the hex field */
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
@@ -75,7 +73,6 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (hex
     onChange(hsvToHex(hue, s, v));
   }
 
-  /* setPointerCapture keeps move events flowing even when the cursor leaves the element. */
   function dragStart(handler: (e: PointerEvent) => void) {
     return (e: PointerEvent) => {
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);

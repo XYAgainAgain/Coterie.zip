@@ -86,8 +86,7 @@ export function startGuide() {
   if (guideActive.value && guideOwner !== null && guideOwner === activeCharacterId.value) return;
   guideOwner = activeCharacterId.value;
   guideActive.value = true;
-  /* The guide drives pane A only and the spotlight unions every .guide-spotlight rect,
-     so a second mounted pane would double-match targets. Split view sits out the tour. */
+  /* The spotlight unions every .guide-spotlight rect, so a second pane would double-match */
   exitSplit();
   creationMode.value = true;
   namePromptAnswered.value = false;
@@ -133,7 +132,7 @@ export function nextGuideStep() {
   landOnStep(idx);
 }
 
-/* Progress-dot jump: moves the guide index too, or the card and spotlight lag behind the sheet */
+/* Moves the guide index too, or the card and spotlight lag behind the sheet */
 export function jumpToCreationStep(target: CreationStep) {
   let ci = CREATION_STEPS.indexOf(target);
   while (ci < CREATION_STEPS.length - 1 && stepIrrelevant(CREATION_STEPS[ci])) ci++;
@@ -163,7 +162,6 @@ export function skipGuide() {
   completeGuide(); // also clears creationMode
 }
 
-/* Transition from creation phase to tour phase */
 export function finishCreation() {
   creationMode.value = false;
   updateCharacter({ creationComplete: true });

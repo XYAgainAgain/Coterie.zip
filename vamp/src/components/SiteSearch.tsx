@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-/* Zensical's own search worker (path from the site's __config), fed /search.json — ranking,
-   totals, and highlight ranges are the site engine's verbatim, only the rendering is Vamp's. */
+/* Zensical's search worker fed /search.json; ranking, totals, and highlight ranges are its verbatim */
 
 interface IndexItem {
   location: string;
@@ -142,8 +141,7 @@ function loadEngine(): Promise<Engine> {
           worker.postMessage({ type: 2, data: { input: q.input, filter: QUERY_FILTER, page: q.page } });
         }),
     };
-    /* After an error a late reply could land on the wrong query, so the worker is retired
-       outright and the next search loads a fresh one. */
+    /* After an error a late reply could land on the wrong query, so the next search loads a fresh worker */
     worker.onerror = e => {
       if (engine.dead) return;
       console.warn('[Search] Worker error:', e.message);
@@ -260,7 +258,6 @@ export function SiteSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  /* Infinite scroll: fetch the next page when the sentinel enters the panel viewport */
   useEffect(() => {
     if (!sentinel) return;
     const observer = new IntersectionObserver(entries => {

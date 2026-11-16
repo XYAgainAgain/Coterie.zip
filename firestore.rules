@@ -11,8 +11,7 @@ service cloud.firestore {
       allow read: if request.auth != null && (
         resource.data.ownerId == request.auth.uid ||
         resource.data.public == true ||
-        // Consented, email-verified ST: stConsent.uid is the per-character opt-in, and the live
-        // storytellerUid get() revokes access on kick/step-down even before stale consent clears.
+        // stConsent.uid is the per-character opt-in; the live storytellerUid get() revokes access on kick or step-down before consent clears
         (emailVerified()
           && resource.data.get('stConsent', null) != null
           && resource.data.stConsent.uid == request.auth.uid
@@ -29,11 +28,9 @@ service cloud.firestore {
       allow delete: if request.auth != null
         && resource.data.ownerId == request.auth.uid;
 
-      // Private notes: owner-only, so a consented Storyteller who can read the
-      // parent character doc still cannot read the notes inside it.
+      // Owner-only: a consented Storyteller who can read the parent doc still can't read these
       match /private/{docId} {
-        // resource == null guards reads/deletes of a not-yet-created doc, which Firestore
-        // would otherwise error-deny, silently aborting first-time migration.
+        // resource == null admits reads/deletes of a missing doc, which Firestore otherwise denies, aborting first-time migration
         allow read, delete: if request.auth != null
           && (resource == null || resource.data.ownerId == request.auth.uid);
         allow create: if request.auth != null
@@ -45,8 +42,7 @@ service cloud.firestore {
     }
 
     match /coteries/{code} {
-      // get-by-code is the join flow's capability token; open list would let anyone
-      // enumerate rosters, so list only admits a query pinned to the caller's own storytellerUid.
+      // get-by-code is the join capability; list admits only a query pinned to the caller's storytellerUid, so rosters can't be enumerated
       allow get: if request.auth != null;
       allow list: if request.auth != null && resource.data.storytellerUid == request.auth.uid;
       allow create: if request.auth != null
@@ -56,39 +52,34 @@ service cloud.firestore {
           // Members (current or joining) own Coterie data, including a kick (clearing storytellerUid).
           request.auth.uid in resource.data.memberUids
           || request.auth.uid in request.resource.data.memberUids
-          // Storyteller claim: an email-verified user takes an UNCLAIMED Coterie, touching only storytellerUid.
+          // Storyteller claim of an unclaimed Coterie
           || (emailVerified()
               && resource.data.get('storytellerUid', null) == null
               && request.resource.data.storytellerUid == request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['storytellerUid', 'updatedAt']))
-          // Storyteller step-down: the current ST clears themselves, touching only storytellerUid.
+          // Storyteller step-down
           || (emailVerified()
               && resource.data.get('storytellerUid', null) == request.auth.uid
               && request.resource.data.get('storytellerUid', null) == null
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['storytellerUid', 'updatedAt']))
-          // Storyteller writes, field-scoped: Haven stocking, driving the Masquerade Clock,
-          // and dropping gifts. Each write may touch only its own field.
+          // Storyteller writes: each may touch only its own field
           || (emailVerified()
               && resource.data.get('storytellerUid', null) == request.auth.uid
               && (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['havenItems', 'updatedAt'])
                   || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['masqueradeClock', 'updatedAt'])
                   || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftQueue', 'updatedAt'])
-                  // Send-to gifts move an item Haven -> giftQueue in ONE commit (both fields).
+                  // Send-to gifts move an item from Haven to giftQueue in one commit (both fields)
                   || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['havenItems', 'giftQueue', 'updatedAt'])
                   // ST dice rolls append to the shared log (Public/Secret modes).
                   || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['diceRolls', 'updatedAt'])
-                  // members: table-owned Initiative lives in the summaries; trust model accepts
-                  // that this technically lets the ST touch other summary fields.
+                  // Initiative lives in the member summaries, so this accepts the ST touching other summary fields
                   || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'updatedAt'])))
         );
-      // Only the sole remaining member may delete the Coterie (last one out)!
       allow delete: if request.auth != null
         && resource.data.memberUids.size() == 1
         && request.auth.uid in resource.data.memberUids;
     }
 
-    // ST-private vault (layout, scratch notes, future prep): same boundary class as
-    // player notes — readable and writable ONLY by the Coterie's current Storyteller.
     match /stState/{code} {
       allow read, write: if emailVerified()
         && exists(/databases/$(database)/documents/coteries/$(code))

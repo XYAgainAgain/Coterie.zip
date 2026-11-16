@@ -1,5 +1,3 @@
-/* Rendered markdown comes from Coterie's verified JSON parsers (trusted content) */
-
 import { useSignal } from '@preact/signals';
 import { renderGameMarkdown, resolveSnippetTokens, type SnippetContext } from '../data/transforms';
 import { learnPower, unlearnPower, removePendingUpgrade, character } from '../state/character';
@@ -10,22 +8,13 @@ import { creationMode } from '../state/creation';
 import { editMode } from '../state/ui';
 import { getSnippet, maxHP, gameData, overBudgetProjectPowers, effectiveDisciplineBP } from '../state/derived';
 import type { PowerWithStatus } from '../state/derived';
+import { onActivateKey } from '../utils/onActivateKey';
 
 export interface PowerBuyInfo {
   cost: number;
   onBuy: (powerName: string, level: number, disciplineSlug: string) => void;
   onAdd?: (powerName: string) => void;
   disciplineSlug: string;
-}
-
-/* Enter/Space on a role="button" element. Headers holding action buttons put the role on the
-   name instead, since a button can't contain other buttons. */
-export function onActivateKey(fn: () => void) {
-  return (e: KeyboardEvent) => {
-    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-    e.preventDefault();
-    fn();
-  };
 }
 
 const LEVEL_VARS = [
@@ -37,7 +26,7 @@ const LEVEL_VARS = [
   'var(--v-lvl-5)',
 ];
 
-/* creationPick: the card sits in the creation Disciplines step, where free picks toggle */
+/* creationPick: free picks toggle in the creation Disciplines step */
 export function PowerCard({ entry, atPickLimit, buyInfo, creationPick }: {
   entry: PowerWithStatus;
   atPickLimit?: boolean;

@@ -2,10 +2,8 @@ import { signal, effect } from '@preact/signals';
 import { rollMode } from '../dice/diceConfig';
 import type { RollMode } from '../dice/types';
 
-/* Device-tier settings: live in localStorage, never touch Firestore.
-   Per-character settings (customTheme) ride the character doc instead — see character.ts.
-   Import direction rule: this file imports only diceConfig (signal-only) from dice/;
-   dice modules import from here, never the reverse, so lazy-loading stays intact. */
+/* Device-tier settings: localStorage only, never Firestore. Only diceConfig comes in from dice/;
+   dice modules import from here, never the reverse, so lazy-loading holds. */
 
 export type DiceSurface =
   | 'hardwood' | 'cardboard' | 'felt' | 'glass' | 'neoprene' | 'plastic';
@@ -21,8 +19,7 @@ export const DICE_SURFACES: { id: DiceSurface; label: string }[] = [
 
 const ROLL_MODES: RollMode[] = ['standard', 'fast', 'no3d'];
 
-/* Ephemeral drawer state, never persisted. The active tab is shared so the sheet
-   shortcut handler can stay live on the Keys tab while suppressing on the others. */
+/* Never persisted; the tab is shared so sheet shortcuts stay live on the Keys tab only */
 export const settingsOpen = signal(false);
 export const settingsTab = signal<string>('theme');
 
@@ -49,10 +46,7 @@ export const diceVolume = signal<number>(loadVolume());
 export const diceMuted = signal<boolean>(readString('vamp-dice-muted') === 'true');
 export const diceSurface = signal<DiceSurface>(loadSurface());
 
-/* Roll mode lives in diceConfig (so dice modules read it without importing state/),
-   but its persistence belongs here. Apply the stored value on boot before the engine
-   lazy-loads, then mirror future changes — including the window.__setRollMode console
-   alias, which writes the same signal. */
+/* Roll mode lives in diceConfig so dice modules skip state/; the stored value applies before the engine lazy-loads */
 const storedRollMode = readString('vamp-roll-mode');
 if (storedRollMode && ROLL_MODES.includes(storedRollMode as RollMode)) {
   rollMode.value = storedRollMode as RollMode;
@@ -63,8 +57,7 @@ effect(() => { writeString('vamp-dice-volume', String(diceVolume.value)); });
 effect(() => { writeString('vamp-dice-muted', String(diceMuted.value)); });
 effect(() => { writeString('vamp-dice-surface', diceSurface.value); });
 
-/* A drag to 0 engages mute; the last non-zero volume is remembered so unmuting restores
-   it. Persisted separately from the live volume so it survives a reload while muted-at-0. */
+/* Persisted apart from the live volume, so unmuting after a reload at 0 restores it */
 function loadLastVolume(): number {
   const raw = readString('vamp-dice-volume-last');
   const n = raw === null ? NaN : parseFloat(raw);

@@ -1,25 +1,20 @@
-/* Pure core for Initiative. PCs roll, NPCs/hazards act in between per TPR. Same names get A/B/C suffix.
-   Ladder merges color-coded PC rows, auto-sorts by Initiative. Full drag-n-drop for ez rearranging! */
+/* Pure core for Initiative: PCs roll, NPCs and hazards act between them per TPR */
 
-/* An ST-authored opponent: identity + an auto-assigned palette index. TPR is not stored here —
-   it's the count of this opponent's turn entries (see `turns`). */
+/* TPR isn't stored: it's the count of this opponent's entries in `turns` */
 export interface OpponentEntry {
   id: string;
   name: string;
   color: number;
 }
 
-/* One placeable turn of an opponent. `slot` anchors it in the ladder (PC rows above it); the
-   flat array order breaks ties among same-slot entries and also fixes each entry's T-number
-   (its ordinal within its opponent, in ladder order). */
+/* `slot` = PC rows above it; array order breaks same-slot ties and fixes each entry's T-number */
 export interface TurnEntry {
   id: string;
   opponentId: string;
   slot: number;
 }
 
-/* `current` (a LadderRow.key) lets the highlight follow its combatant through reorders; `turn`,
-   the merged-ladder index, is the fallback for older docs or a removed row. `round` starts at 1. */
+/* `current` (a LadderRow.key) follows its combatant through reorders; `turn` is the index fallback. `round` starts at 1. */
 export interface InitiativeState {
   opponents: OpponentEntry[];
   turns: TurnEntry[];
@@ -28,9 +23,7 @@ export interface InitiativeState {
   current?: string;
 }
 
-/* A PC's ladder input: identity from the roster, Initiative from the member entry (null = unset).
-   `accent` is the player's custom-theme accent (null = no custom theme; the row falls back to a
-   neutral accent). */
+/* `initiative` null = unset; `accent` null = no custom theme, so the row takes a neutral accent */
 export interface PcLadderInput {
   characterId: string;
   name: string;
@@ -55,8 +48,7 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object';
 }
 
-/* Golden-angle hue rotation gives well-separated hues for any opponent count; fixed lightness /
-   chroma keep them readable on Night, Sunset, and Abyss (used only as an edge bar + name tint). */
+/* Golden-angle hues stay separated at any count; fixed lightness and chroma keep them readable on every theme */
 const HUE_SEED = 25;
 const GOLDEN_ANGLE = 137.508;
 export function opponentColor(index: number): string {
@@ -64,7 +56,7 @@ export function opponentColor(index: number): string {
   return `oklch(0.72 0.14 ${hue.toFixed(1)})`;
 }
 
-/* Smallest unused palette index, so colors stay distinct and get reused after a removal. */
+/* Smallest unused index, so colors get reused after a removal */
 function nextColorIndex(opponents: OpponentEntry[]): number {
   const used = new Set(opponents.map(o => o.color));
   let i = 0;
@@ -72,7 +64,7 @@ function nextColorIndex(opponents: OpponentEntry[]): number {
   return i;
 }
 
-/* Spreadsheet-style column letters (0 → A, 25 → Z, 26 → AA) for duplicate-name suffixes. */
+/* 0 → A, 25 → Z, 26 → AA */
 function suffixLetter(i: number): string {
   let out = '';
   i += 1;
@@ -84,8 +76,7 @@ function suffixLetter(i: number): string {
   return out;
 }
 
-/* Map opponent id → disambiguating suffix (' A', ' B', …), empty for names that are unique.
-   Case-insensitive grouping, so a casing typo still disambiguates; letters follow array order. */
+/* Opponent id → ' A', ' B', …; empty for unique names. Case-insensitive, letters in array order. */
 function suffixes(opponents: OpponentEntry[]): Map<string, string> {
   const groups = new Map<string, string[]>();
   for (const o of opponents) {
@@ -102,8 +93,7 @@ function suffixes(opponents: OpponentEntry[]): Map<string, string> {
   return out;
 }
 
-/* PCs highest-first; an unset Initiative sinks to the bottom. Stable, so equal scores (and the
-   unset ones) keep their incoming roster order. */
+/* Highest first, unset last; stable, so ties keep roster order */
 function sortPcs(pcs: PcLadderInput[]): PcLadderInput[] {
   return pcs
     .map((p, i) => [p, i] as const)
@@ -117,8 +107,7 @@ function sortPcs(pcs: PcLadderInput[]): PcLadderInput[] {
     .map(([p]) => p);
 }
 
-/* Interleaves the auto-sorted PCs with every opponent turn entry at its stored slot (clamped
-   to live PC count; same-slot entries keep `turns` array order). Turn entries number T1..TN in ladder order, suppressed for single-turn opponents. */
+/* Slots clamp to the live PC count. T1..TN number in ladder order, suppressed for single-turn opponents. */
 export function mergeLadder(pcs: PcLadderInput[], state: InitiativeState): LadderRow[] {
   const sorted = sortPcs(pcs);
   const oppById = new Map(state.opponents.map(o => [o.id, o] as const));
@@ -154,8 +143,6 @@ export function mergeLadder(pcs: PcLadderInput[], state: InitiativeState): Ladde
   return rows;
 }
 
-/* Add an opponent whose TPR turn entries all start at the bottom of the ladder (slot = PC count),
-   with the next free palette color. */
 export function addOpponent(state: InitiativeState, name: string, tpr: number, pcCount: number): InitiativeState {
   const id = crypto.randomUUID();
   const count = Math.max(1, Math.trunc(tpr) || 1);
@@ -169,8 +156,7 @@ export function renameOpponent(state: InitiativeState, id: string, name: string)
   return { ...state, opponents: state.opponents.map(o => (o.id === id ? { ...o, name } : o)) };
 }
 
-/* Grow or shrink an opponent's turn-entry count. Surviving turns keep their slot and order;
-   growth appends new entries at the bottom, shrink drops the highest T-numbers. */
+/* Surviving turns keep slot and order; growth appends at the bottom, shrink drops the highest T-numbers */
 export function setOpponentTpr(state: InitiativeState, id: string, tpr: number, pcCount: number): InitiativeState {
   const count = Math.max(1, Math.trunc(tpr) || 1);
   const mine = state.turns.filter(t => t.opponentId === id);
@@ -190,9 +176,7 @@ export function removeOpponent(state: InitiativeState, id: string): InitiativeSt
   return { ...state, opponents, turns: state.turns.filter(t => t.opponentId !== id) };
 }
 
-/* Reposition one turn entry to a merged-list insert index (from a drag). Rebuilds every turn
-   entry's slot AND array order from the resulting merged order, so both the slotting and the
-   intra-slot tie-break stay self-consistent and the moved entry lands exactly where dropped. */
+/* Rebuilds every entry's slot and array order from the merged result, so the moved entry lands exactly where dropped */
 export function setTurnPosition(state: InitiativeState, pcs: PcLadderInput[], turnId: string, insertIndex: number): InitiativeState {
   const merged = mergeLadder(pcs, state);
   const draggedIdx = merged.findIndex(r => r.kind === 'npc' && r.turnId === turnId);
@@ -213,8 +197,7 @@ export function setTurnPosition(state: InitiativeState, pcs: PcLadderInput[], tu
   return { ...state, turns };
 }
 
-/* Highlighted ladder index: the `current` key's row when it still exists, else `turn` clamped
-   into range. `keys` are the merged ladder's row keys, in order. */
+/* The `current` row when it still exists, else `turn` clamped. `keys`: merged row keys in order. */
 export function resolveTurn(state: InitiativeState, count: number, keys?: string[]): number {
   if (keys && state.current) {
     const i = keys.indexOf(state.current);
@@ -228,7 +211,7 @@ function withCurrent(state: InitiativeState, key: string | undefined): Initiativ
   return key ? { ...rest, current: key } : rest;
 }
 
-/* Advance the turn over the merged ladder; wrapping past the last row starts a new round. */
+/* Wrapping past the last row starts a new round */
 export function nextTurn(state: InitiativeState, count: number, keys?: string[]): InitiativeState {
   if (count <= 0) return state;
   const nt = resolveTurn(state, count, keys) + 1;
@@ -236,7 +219,7 @@ export function nextTurn(state: InitiativeState, count: number, keys?: string[])
   return withCurrent({ ...state, turn: nt }, keys?.[nt]);
 }
 
-/* Step back a turn; wrapping before the first row rewinds the round (floored at 1). */
+/* Wrapping before the first row rewinds the round, floored at 1 */
 export function prevTurn(state: InitiativeState, count: number, keys?: string[]): InitiativeState {
   if (count <= 0) return state;
   const pt = resolveTurn(state, count, keys) - 1;
@@ -244,8 +227,7 @@ export function prevTurn(state: InitiativeState, count: number, keys?: string[])
   return withCurrent({ ...state, turn: pt }, keys?.[pt]);
 }
 
-/* Re-anchor the highlight after a mutation (remove, add, TPR change, drag): the previously
-   highlighted combatant stays highlighted; if it was removed, the row now at its old index is. */
+/* The highlighted combatant stays highlighted; if it was removed, the row now at its old index is */
 export function keepCurrent(prev: InitiativeState, next: InitiativeState, pcs: PcLadderInput[]): InitiativeState {
   const before = mergeLadder(pcs, prev);
   if (!before.length) return next;
@@ -258,8 +240,7 @@ export function keepCurrent(prev: InitiativeState, next: InitiativeState, pcs: P
   return withCurrent({ ...next, turn: at }, after[at].key);
 }
 
-/* Guarantee every opponent owns at least one turn entry, so a corrupted or partial doc can't
-   hide an opponent from the ladder. Appends a bottom-slot entry for any that lost all of theirs. */
+/* A partial doc can't hide an opponent: any with no turns gets a bottom-slot entry */
 function ensureTurns(opponents: OpponentEntry[], turns: TurnEntry[]): TurnEntry[] {
   const have = new Set(turns.map(t => t.opponentId));
   const patched = [...turns];
@@ -276,7 +257,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
   const round = Math.max(1, toInt(r.round, 1));
   const current = typeof r.current === 'string' && r.current ? r.current : undefined;
 
-  /* Current shape: {opponents, turns} passes through, dropping id-less/orphaned rows. */
+  /* Current shape; drops id-less and orphaned rows */
   if (Array.isArray(r.opponents)) {
     const opponents: OpponentEntry[] = r.opponents
       .filter(isObj)
@@ -299,8 +280,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
     return withCurrent({ opponents, turns: ensureTurns(opponents, turns), turn, round }, current);
   }
 
-  /* Migrate the pre-turn-entry model {npcs:[{id,name,tpr,slot}]}: each NPC becomes an opponent
-     whose `tpr` turn entries all sit at its old slot, keeping its ladder position. */
+  /* Pre-turn-entry {npcs} model: each NPC's `tpr` entries sit at its old slot */
   if (Array.isArray(r.npcs)) {
     const opponents: OpponentEntry[] = [];
     const turns: TurnEntry[] = [];
@@ -317,7 +297,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
     return { opponents, turns, turn, round };
   }
 
-  /* Migrate the oldest {entries:[{id,name,value}]} model: one single-turn opponent per entry. */
+  /* Oldest {entries} model: one single-turn opponent per entry */
   if (Array.isArray(r.entries)) {
     const opponents: OpponentEntry[] = [];
     const turns: TurnEntry[] = [];

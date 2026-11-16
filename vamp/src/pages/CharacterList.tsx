@@ -22,8 +22,7 @@ export function CharacterList() {
   const deleting = useSignal<string | null>(null);
   const chronicles = useSignal<StClaimStatus[]>([]);
 
-  /* Merge discovered chronicles into the remembered-code list (add-only, so an offline
-     code is never dropped), then drive the two-column layout off the result. */
+  /* Add-only, so an offline code is never dropped */
   async function refreshChronicles() {
     const found = await loadMyChronicles(readStCodes());
     writeStCodes([...new Set([...readStCodes(), ...found.map(s => s.code)])]);
@@ -35,7 +34,7 @@ export function CharacterList() {
     document.title = 'Vamp: Coterie Character Sheet';
     Promise.all([
       loadCharacterList(),
-      refreshChronicles().catch(() => { /* query already degrades internally; keep home usable */ }),
+      refreshChronicles().catch(() => { /* degrades internally */ }),
     ]).finally(() => { loading.value = false; });
   }, []);
 
@@ -46,7 +45,7 @@ export function CharacterList() {
   const list = characterList.value;
 
   async function handleCreate() {
-    /* createCharacter counts existing sheets before writing, so a double-click would pass the cap twice */
+    /* createCharacter counts existing sheets before writing, so a double-click passes the cap twice */
     if (creating) return;
     creating = true;
     try {
@@ -153,8 +152,6 @@ export function CharacterList() {
     </>
   );
 
-  /* Two-column home once the user Storytells anything; otherwise the single-column list
-     with only the small first-claim entry (§12.5). */
   if (chronicles.value.length > 0) {
     return (
       <div class="vamp-home vamp-home--split">

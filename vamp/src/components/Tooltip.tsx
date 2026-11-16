@@ -8,9 +8,7 @@ const TINT_VARS = ['--tip-bg', '--tip-fg', '--tip-border'] as const;
 const HOVER_DELAY_MS = 250;
 let tipCounter = 0;
 
-/* Reusable hover/focus tooltip, seed of the deferred sitewide framework. Portals to
-   body so the scrolling panel's overflow and the glass panels' backdrop-filter (which
-   would trap position:fixed) can't clip or mislocate it. Touch (tap-to-pin) deferred. */
+/* Portals to body so panel overflow and backdrop-filter (which traps position:fixed) can't clip or misplace it */
 export function Tooltip({ content, children, anchorClass, userContent }: {
   content: string;
   children: ComponentChildren;

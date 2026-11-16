@@ -1,5 +1,4 @@
-/* Recolors a base theme from one accent hex: overrides the accent-family --_* tokens inline
-   on <html>, subtly re-hues Sunset/Abyss backgrounds (Night stays neutral), and themes dice. */
+/* Recolors a base theme from one accent hex through inline --_* overrides on <html>. */
 
 export type ThemeBase = 'night' | 'sunset' | 'abyss';
 export type EyeAnim = 'heartbeat' | 'shimmer' | 'dilate' | 'glow' | 'breathe' | 'blink';
@@ -7,16 +6,14 @@ export type EyeAnim = 'heartbeat' | 'shimmer' | 'dilate' | 'glow' | 'breathe' | 
 export interface CustomTheme {
   base: ThemeBase;
   accent: string;
-  /* Optional complementary second accent for custom-theme flair; defaults to accent's complement.
-     Cleared with null, since the merge save keeps an omitted key's old value. */
+  /* null clears it: the merge save keeps an omitted key's old value */
   accent2?: string | null;
-  /* Second-accent toggle; default on. Off reverts to the single-accent visual style. */
+  /* Default on */
   accentB?: boolean;
   eyeAnim: EyeAnim;
-  /* The eye's custom position on a sheet, saved so a picked base theme sticks; absent means on.
-     Off keeps the palette but shows the device theme, to viewers too. /st ignores it. */
+  /* Absent means on. Off keeps the palette but shows the device theme, viewers included; /st ignores it. */
   active?: boolean;
-  /* Optional dice styling; defaulted on read so older saved themes still work. */
+  /* Dice fields are defaulted on read */
   diceFont?: string;
   diceMetalness?: number;
 }
@@ -30,7 +27,7 @@ export const DICE_FONTS = [
 export const DEFAULT_DICE_FONT = 'Metamorphous, serif';
 export const DEFAULT_DICE_METALNESS = 0.3;
 
-/* Accept "#rrggbb" / "rrggbb" / "#rgb" / "rgb"; return canonical "#rrggbb" or null. */
+/* Accepts #rrggbb, rrggbb, #rgb, or rgb; returns canonical #rrggbb or null. */
 export function normalizeHex(input: string): string | null {
   const raw = input.trim().replace(/^#/, '').toLowerCase();
   if (/^[0-9a-f]{6}$/.test(raw)) return `#${raw}`;
@@ -62,8 +59,7 @@ const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n
 const hsl = (h: number, s: number, l: number) => `hsl(${h}, ${s}%, ${l}%)`;
 const hsla = (h: number, s: number, l: number, a: number) => `hsla(${h}, ${s}%, ${l}%, ${a})`;
 
-/* Re-hue a base background to the accent, keeping lightness; saturation crushed to a faint
-   wash so backgrounds stay readable (near-neutral colors stay neutral via their ~0 sat). */
+/* Keeps lightness and crushes saturation to a faint wash, so near-neutral colors stay neutral */
 function reHue(hex: string, accentHue: number): string {
   const [, s, l] = hexToHsl(hex);
   return hsl(accentHue, clamp(Math.round(s * 0.3), 3, 10), l);
@@ -78,7 +74,7 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
 }
 
-/* WCAG 2.1 relative luminance + contrast ratio (ported from RainyDesk's theme engine). */
+/* WCAG 2.1; ported from RainyDesk's theme engine */
 function relativeLuminance(hex: string): number {
   const raw = (normalizeHex(hex) ?? '#000000').replace('#', '');
   const lin = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
@@ -98,7 +94,7 @@ const HARMONY_OFFSETS: Record<HarmonyType, number[]> = {
   'split-complementary': [150, 210],
 };
 
-/* Coordinate a second accent off the first via a harmony rule; lightness pushed opposite, then nudged for visible distinction. */
+/* Lightness goes opposite the first accent's, then nudges apart for visible distinction */
 function harmonize(accent: string, harmony: HarmonyType, jitter: boolean): string {
   const [h, s, l] = hexToHsl(normalizeHex(accent) ?? accent);
   const offs = HARMONY_OFFSETS[harmony];
@@ -114,24 +110,21 @@ function harmonize(accent: string, harmony: HarmonyType, jitter: boolean): strin
   return out;
 }
 
-/* Auto-default second accent: a coordinated split-complement (deterministic for a given accent A). */
+/* Split-complement, deterministic per accent */
 export function autoAccentB(accent: string): string {
   return harmonize(accent, 'split-complementary', false);
 }
 
-/* Randomize a coordinated second accent across all four harmony rules. */
 export function randomContrastHex(accent: string): string {
   const rules = Object.keys(HARMONY_OFFSETS) as HarmonyType[];
   return harmonize(accent, rules[Math.floor(Math.random() * rules.length)], true);
 }
 
-/* A fully random, usable accent: any hue, vibrant mid-tone. */
 export function randomAccent(): string {
   return hslToHex(Math.floor(Math.random() * 360), 55 + Math.floor(Math.random() * 30), 45 + Math.floor(Math.random() * 18));
 }
 
-/* Dark background recipes per base, re-hued for the accent. Night is omitted: it's neutral
-   grey by design and stays that way. */
+/* Night is omitted: it stays neutral grey */
 const BG_RECIPE: Record<'sunset' | 'abyss', Record<string, string>> = {
   sunset: {
     '--_bg-primary': '#2B2E4A',
@@ -147,13 +140,13 @@ const BG_RECIPE: Record<'sunset' | 'abyss', Record<string, string>> = {
   },
 };
 
-/* Glass panel background (hsla) re-hued per base; the lightness/alpha match each theme. */
+/* Glass panel [lightness %, alpha] per base */
 const GLASS_RECIPE: Record<'sunset' | 'abyss', [number, number]> = {
   sunset: [15, 0.82],
   abyss: [6, 0.85],
 };
 
-/* Every --_* token we might inject, so clearing removes exactly these and nothing lingers. */
+/* Every injectable token, so clearing removes exactly these */
 const OVERRIDE_KEYS = [
   '--_accent', '--_accent-hover', '--_accent-subtle', '--_primary',
   '--_accent-2', '--_accent-2-subtle', '--_glow-2',
@@ -162,14 +155,14 @@ const OVERRIDE_KEYS = [
   '--_dice-body', '--_dice-numeral', '--_dice-font', '--_dice-metalness',
 ] as const;
 
-/* Starting accent per base, also the fallback for a corrupt stored accent. */
+/* Also the fallback for a corrupt stored accent */
 export const BASE_DEFAULT_ACCENT: Record<ThemeBase, string> = {
   night: '#cc3333',
   sunset: '#E84545',
   abyss: '#A88BFF',
 };
 
-/* Stored themes (including another owner's) are untrusted: coerce anything invalid to defaults. */
+/* Stored themes, another owner's included, are untrusted */
 function sanitize(ct: CustomTheme): CustomTheme {
   const metal = typeof ct.diceMetalness === 'number' && Number.isFinite(ct.diceMetalness)
     ? clamp(ct.diceMetalness, 0, 1) : undefined;
@@ -196,15 +189,13 @@ function derivePalette(input: CustomTheme): Record<string, string> {
     '--_accent': accent,
     '--_accent-hover': hsl(h, s, clamp(l + 15, 0, 80)),
     '--_accent-subtle': hsla(h, s, l, 0.15),
-    /* Deep partner color (glow base, hunger-mid). Darker, slightly richer. */
+    /* Glow base and hunger-mid */
     '--_primary': hsl(h, clamp(s + 5, 0, 100), clamp(l - 15, 8, 100)),
     '--_glow': hsl(h, s, l),
     '--_glow-bright': hsl(h, s, clamp(l + 15, 0, 80)),
-    /* Text-accent stays legible on dark backgrounds: capped saturation, lifted lightness. */
     '--_text-accent': hsl(h, clamp(s, 0, 70), clamp(l + 25, 55, 85)),
     '--_border-accent': hsla(h, s, l, 0.3),
     '--_glass-border': hsla(h, s, l, 0.15),
-    /* Dice body takes accent 1; the numeral is a clearly accent-2-hued tint, dark/light for contrast. */
     '--_dice-body': accent,
     '--_dice-numeral': l > 55 ? hsl(h2, clamp(s2, 40, 90), 26) : hsl(h2, clamp(s2, 40, 90), 74),
     '--_dice-font': ct.diceFont ?? DEFAULT_DICE_FONT,
@@ -227,10 +218,7 @@ function derivePalette(input: CustomTheme): Record<string, string> {
   return palette;
 }
 
-/* Apply/clear runs from a reactive effect on every character mutation, so each DOM write is
-   guarded: writing an unchanged value still spins the dice engine's MutationObserver. When
-   something actually changes, fire 'vamp-dice-theme' so the engine re-skins to live accent /
-   font / metalness edits that don't move data-theme. */
+/* Runs on every character mutation, so writes are guarded: even an unchanged write spins the dice engine's MutationObserver. */
 export function applyCustomTheme(input: CustomTheme): void {
   const ct = sanitize(input);
   const root = document.documentElement;
@@ -240,8 +228,7 @@ export function applyCustomTheme(input: CustomTheme): void {
   if (ct.accentB !== false) { if (!root.hasAttribute('data-accent-b')) root.setAttribute('data-accent-b', ''); }
   else root.removeAttribute('data-accent-b');
   const palette = derivePalette(ct);
-  /* Iterate the full key set so keys absent from this palette (e.g. the bg tints when the
-     base flips to Night) get removed, not stranded from a previous base. */
+  /* The full key set, so a token missing from this palette (bg tints on Night) gets removed */
   for (const key of OVERRIDE_KEYS) {
     const value = palette[key];
     if (value === undefined) {
@@ -254,7 +241,6 @@ export function applyCustomTheme(input: CustomTheme): void {
   notifyDiceTheme(styleChanged, dataThemeChanged);
 }
 
-/* Strip all injected overrides and fall back to the given real theme. */
 export function clearCustomTheme(deviceTheme: string): void {
   const root = document.documentElement;
   let styleChanged = false;
@@ -267,8 +253,7 @@ export function clearCustomTheme(deviceTheme: string): void {
   notifyDiceTheme(styleChanged, dataThemeChanged);
 }
 
-/* The dice engine re-skins on data-theme via a MutationObserver, so only fire the event for
-   style-only changes (live accent/font/metalness edits); otherwise the engine double-skins. */
+/* The dice engine re-skins on data-theme by itself, so the event is only for style-only changes; otherwise it double-skins. */
 function notifyDiceTheme(styleChanged: boolean, dataThemeChanged: boolean): void {
   if (styleChanged && !dataThemeChanged) window.dispatchEvent(new Event('vamp-dice-theme'));
 }

@@ -8,7 +8,7 @@ const DICE_COUNTS = [1, 2, 3, 4, 5, 6, 10] as const;
 type DiceCount = (typeof DICE_COUNTS)[number];
 const DBLCLICK_WINDOW = 300;
 
-/* Spinner sits just right of the Vamp wordmark; null falls back to the corner default */
+/* null = corner default */
 function headerAnchorX(): number | null {
   const title = document.querySelector('.vamp-header__title');
   return title ? title.getBoundingClientRect().right + 28 : null;

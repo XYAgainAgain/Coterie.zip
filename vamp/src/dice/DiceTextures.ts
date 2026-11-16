@@ -2,7 +2,6 @@ import * as THREE from 'three/webgpu';
 
 const TEX_SIZE = 256;
 
-/* Top-level material tuning — tweak these to adjust the feel */
 export const DICE_MATERIAL = {
   bumpScale: 0.18,
   metalness: 0.3,
@@ -46,7 +45,7 @@ export function getCurrentTheme(): string {
   return document.documentElement.getAttribute('data-theme') ?? 'night';
 }
 
-/* Custom themes drive face metalness via --v-dice-metalness (defaults to the material const). */
+/* --v-dice-metalness, clamped 0–1; DICE_MATERIAL.metalness when unset */
 export function getDiceMetalness(): number {
   const raw = getComputedStyle(document.documentElement).getPropertyValue('--v-dice-metalness').trim();
   const n = parseFloat(raw);

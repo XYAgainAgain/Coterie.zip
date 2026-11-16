@@ -26,16 +26,13 @@ import {
   type DragEndEvent, type DragStartEvent, type CollisionDetection,
 } from '@dnd-kit/core';
 
-/* Rows that are expanded to show their body + children. A Set, not one id, so a nested
-   path (room → bag → contents) can stay open at once; reset on mount. */
+/* A Set, so a nested path (room → bag → contents) stays open at once; reset on mount */
 const expandedIds = signal<Set<string>>(new Set());
-/* The one row whose inline editor is open (only ever one at a time). */
 const editingId = signal<string | null>(null);
-/* Flips true once the open editor changes anything, so the edit tick reads as "saved". */
+/* Makes the edit tick read as "saved" */
 const editDirty = signal(false);
-/* Which row menu is open, keyed "move:id"/"give:id"/"bag:id"; one at a time. */
+/* Keyed "move:id", "give:id", or "bag:id" */
 const openMenu = signal<string | null>(null);
-/* The item id being dragged, for the drag-overlay ghost. */
 const draggingId = signal<string | null>(null);
 
 function isExpanded(id: string): boolean { return expandedIds.value.has(id); }
@@ -45,8 +42,7 @@ function setExpanded(id: string, on: boolean): void {
   expandedIds.value = next;
 }
 
-/* The mutators a row edits through: owned items hit the character signal (instant),
-   Haven items hit the coterie transaction. Same editor UI, different store. */
+/* Owned items write the character signal; Haven items go through the coterie transaction */
 export interface ItemStore {
   update: (id: string, patch: Partial<Omit<Item, 'id'>>) => void;
   remove: (id: string) => void;
@@ -66,7 +62,7 @@ function tagRole(base: string): TagRole {
   return 'plain';
 }
 
-/* The item's dominant role for its zone chip; charges outrank Harm (locked ruling). */
+/* The zone chip's role; charges outrank Harm */
 function itemRole(it: Item): TagRole {
   const has = (b: string) => it.tags.some(t => t.base === b);
   if (has('N-Use') || has('N-Charge') || has('Recharge-X')) return 'res';
@@ -88,11 +84,10 @@ function effectFor(ref: TagRef, catalog: Map<string, ItemTag>): string {
   return tag ? tag.effect : 'Custom tag; ask your Storyteller.';
 }
 
-/* Key chips by content + index so a removal remounts the node, clearing a stuck tooltip. */
+/* A removal remounts the chip, clearing a stuck tooltip */
 const tagKey = (t: TagRef, i: number) => `${t.base}|${t.param ?? ''}|${t.custom?.label ?? ''}|${i}`;
 
-/* Template tags are singletons (one per base); plain/custom stack. Adding/removing the
-   Container tag mirrors the isContainer flag the move/nest rules key off, in either store. */
+/* Template tags are one per base; plain and custom stack. Container mirrors isContainer in either store. */
 function commitTag(store: ItemStore, item: Item, ref: TagRef) {
   const isTemplate = ref.base in TEMPLATE_TAGS;
   const base = isTemplate ? item.tags.filter(t => t.base !== ref.base) : item.tags;
@@ -109,8 +104,8 @@ function removeTagAt(store: ItemStore, item: Item, index: number) {
   if (!uncontainer) store.update(item.id, { tags });
   else if (store === CHAR_STORE) { store.update(item.id, { tags }); setItemContainer(item.id, false); }
   else {
-    /* Haven stores patch one item per write, so each child gets its own write spilling it up a
-       level; otherwise its containerId points at a non-container and it drops off every list. */
+    /* Haven patches one item per write, so each child spills up a level in its own write;
+       otherwise its containerId points at a non-container and it drops off every list. */
     for (const child of coterieState.value.havenItems) {
       if (child.containerId === item.id) store.update(child.id, { containerId: item.containerId ?? HAVEN_ID });
     }
@@ -138,14 +133,14 @@ function zoneLabel(target: string | null): string {
   return it ? (it.name || 'the bag') : 'the bag';
 }
 
-/* Toasts fire only on a root-box change, so each move end resolves to its owning box. */
+/* Toasts fire only when the root box changes */
 function rootZone(target: string | null): 'you' | 'stash' | 'haven' {
   const haven = coterieState.value.havenItems;
   const charItems = character.value.items;
   let cur = target;
   const seen = new Set<string>();
   while (cur !== null && cur !== STASH_ID && cur !== HAVEN_ID) {
-    if (seen.has(cur)) break; // defends against a corrupt containerId cycle
+    if (seen.has(cur)) break; // guards a corrupt containerId cycle
     seen.add(cur);
     const inHaven = haven.some(i => i.id === cur);
     const parent = (inHaven ? haven : charItems).find(i => i.id === cur);
@@ -155,8 +150,7 @@ function rootZone(target: string | null): 'you' | 'stash' | 'haven' {
   return cur === STASH_ID ? 'stash' : cur === HAVEN_ID ? 'haven' : 'you';
 }
 
-/* Always-on debounced field; EditableTextField is dblclick-gated, wrong inside an open
-   editor. Keyed by item id at the call site, so draft state is fresh per edit session. */
+/* Always on, unlike the dblclick-gated EditableTextField; keyed by item id so drafts reset per edit */
 function DebouncedInput({ value, onSave, placeholder, multiline, className }: {
   value: string;
   onSave: (v: string) => void;
@@ -168,7 +162,7 @@ function DebouncedInput({ value, onSave, placeholder, multiline, className }: {
   const dirty = useRef(false);
   const save = useRef(debounce((v: string) => { dirty.current = false; onSave(v); }, 3000)).current;
   useEffect(() => () => save.flush(), [save]);
-  /* Adopt outside changes (a Coterie-mate's rename) unless there's unsaved typing to protect. */
+  /* Adopts outside changes (a Coterie-mate's rename) unless typing is unsaved */
   useEffect(() => { if (!dirty.current) draft.value = value; }, [value]);
   const onInput = (e: Event) => {
     const text = (e.target as HTMLInputElement | HTMLTextAreaElement).value;
@@ -194,8 +188,7 @@ function DebouncedInput({ value, onSave, placeholder, multiline, className }: {
   );
 }
 
-/* The qty number between the steppers; double-click to type an exact amount instead of
-   clicking +/- hundreds of times. Commits a whole number >= 1 on Enter/blur. */
+/* Double-click to type an exact amount; commits a whole number ≥ 1 on Enter or blur */
 function EditableQty({ qty, onSet }: { qty: number; onSet: (n: number) => void }) {
   const editing = useSignal(false);
   const draft = useSignal('');
@@ -211,7 +204,7 @@ function EditableQty({ qty, onSet }: { qty: number; onSet: (n: number) => void }
   }
 
   const commit = () => {
-    if (!editing.value) return; // Escape already closed us; unmount blur must not re-commit
+    if (!editing.value) return; // closed by Escape; the unmount blur must not re-commit
     const n = Math.floor(Number(draft.value));
     if (Number.isFinite(n) && n >= 1) onSet(n);
     editing.value = false;
@@ -245,8 +238,6 @@ function TagChip({ refTag, catalog, onRemove }: {
   );
 }
 
-/* Combobox tag picker: search/browse the catalog, then fill a template param (number,
-   Range band pair, or free text) or author a custom tag before it commits. */
 function TagPicker({ item, catalog, store }: { item: Item; catalog: Map<string, ItemTag>; store: ItemStore }) {
   const search = useSignal('');
   const step = useSignal<'list' | 'num' | 'range' | 'custom'>('list');
@@ -430,8 +421,7 @@ export function ItemEditor({ item, catalog, store }: { item: Item; catalog: Map<
 
 interface MoveTarget { label: string; target: string | null; disabled: boolean; }
 
-/* Move destinations across both stores, minus the item itself and its own subtree (you
-   can't nest a container into its own contents). Cross-store targets can't cycle. */
+/* Excludes the item and its subtree; cross-store targets can't cycle */
 function moveTargetsFor(item: Item, charItems: Item[], havenItems: Item[], inCoterie: boolean, stashLabel: string): MoveTarget[] {
   const pool = havenItems.some(h => h.id === item.id) ? havenItems : charItems;
   const allowed = (cid: string) => cid !== item.id && !isDescendant(pool, item.id, cid);
@@ -452,8 +442,7 @@ function moveTargetsFor(item: Item, charItems: Item[], havenItems: Item[], inCot
   return out;
 }
 
-/* Move an item to a zone/container through the shared router, with a toast. Toasts only
-   after the move lands; failed Haven transactions surface their own warning. */
+/* Toasts only after the move lands; a failed Haven transaction warns by itself */
 async function performMove(item: Item, target: string | null) {
   if (target === item.containerId) return;
   const crossedBox = rootZone(item.containerId) !== rootZone(target);
@@ -482,8 +471,7 @@ function MoveMenu({ item, targets }: { item: Item; targets: MoveTarget[] }) {
   );
 }
 
-/* Hand an item to a Coterie-mate; partial stacks via the qty stepper. giveItem owns its
-   own toast + payload sanitizing, so we just call it. */
+/* giveItem owns the toast and payload sanitizing */
 function GiveControl({ item }: { item: Item }) {
   const key = `give:${item.id}`;
   const open = openMenu.value === key;
@@ -511,18 +499,15 @@ function GiveControl({ item }: { item: Item }) {
   );
 }
 
-/* Deleting a bag never destroys its contents: prompt for a safe bucket first (locked
-   ruling). Empty bags and loose items use a plain two-click confirm. */
+/* A bag's contents move to a chosen bucket, never deleted; empty bags and loose items get a two-click confirm */
 function DeleteControl({ item, contents, inCoterie }: { item: Item; contents: Item[]; inCoterie: boolean }) {
   const confirm = useSignal(false);
   useDisarm(confirm);
   const key = `bag:${item.id}`;
   const bagOpen = openMenu.value === key;
-  /* Count the whole subtree, not just direct children: nested contents ride along too. */
   const moving = collectSubtree(character.value.items, item.id).length - 1;
 
-  /* Haven deposits are awaited one by one; if any fails the bag survives so the leftover
-     children still have a parent (the deposit's own warning toast covers the failure). */
+  /* Awaited one by one; if any fails the bag survives, so leftovers keep a parent (the deposit toasts its failure) */
   async function redistribute(target: string | null) {
     openMenu.value = null;
     let allMoved = true;
@@ -561,13 +546,13 @@ function DeleteControl({ item, contents, inCoterie }: { item: Item; contents: It
   );
 }
 
-/* Toggle a row's expand (view) state; clicking the open editor's row collapses to view. */
+/* Clicking the open editor's row collapses it to view */
 function toggleRow(id: string) {
   if (isExpanded(id) && editingId.value !== id) setExpanded(id, false);
   else { setExpanded(id, true); editingId.value = null; }
 }
 
-/* Toggle a row's inline editor; the ✓ closes the row entirely (matches the old flow). */
+/* The ✓ closes the row entirely */
 function toggleEditRow(id: string) {
   if (editingId.value === id) { editingId.value = null; setExpanded(id, false); }
   else { editingId.value = id; setExpanded(id, true); editDirty.value = false; }
@@ -762,7 +747,6 @@ function ListGroup({ title, icon, count, empty, emptyHint, zoneKey, children }: 
   );
 }
 
-/* Compact mover chip in the right-column zones; clicking jumps to (expands) its row. */
 function ZoneChip({ item, pool }: { item: Item; pool: Item[] }) {
   const kids = isContainerItem(item) ? pool.filter(i => i.containerId === item.id).length : 0;
   const equippedHere = item.equipped && item.containerId === null;
@@ -813,9 +797,7 @@ export interface PrefillOpts {
   container?: boolean | null;
 }
 
-/* Type-driven starter tags for a freshly-added item, shared by QuickAdd (owned) and the ST
-   Haven form so both stay in lockstep: Weapons get N-Harm + Range, armored Wearables get
-   N-Armor, and Structures/Vehicles (or opted-in Wearables/Misc) become containers. */
+/* Shared by QuickAdd and the ST Haven form so both prefill alike */
 export function prefillTagsForType(type: ItemType, o: PrefillOpts): { tags: TagRef[]; isContainer: boolean } {
   const tags: TagRef[] = [];
   if (type === 'Weapon') {
@@ -853,7 +835,7 @@ function QuickAdd() {
       harm: harm.value, rMin: rMin.value, rMax: rMax.value, armor: armor.value, armorN: armorN.value, container: container.value,
     });
     const id = addItem({ name: name.value.trim(), type: t as ItemType, tags, isContainer: isBag });
-    if (t === 'Structure') moveItem(id, STASH_ID); // you don't carry a building; default it to the Stash
+    if (t === 'Structure') moveItem(id, STASH_ID); // buildings aren't carried
     setExpanded(id, true);
     editingId.value = id;
     editDirty.value = false;
@@ -960,8 +942,7 @@ export function PossessionsTab() {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  /* Drop routing: a dragged item lands on a zone/group (move to that root) or a container
-     (nest). relocate() resolves the source + destination store, including cross-store. */
+  /* relocate() resolves source and destination stores, cross-store included */
   async function onDragEnd(e: DragEndEvent) {
     draggingId.value = null;
     if (!e.over) return;
@@ -987,7 +968,7 @@ export function PossessionsTab() {
     if (!(await relocate(id, dest))) return;
     if (dest === null && dragged.containerId !== null) {
       const it = character.value.items.find(i => i.id === id);
-      if (it && isEquippableType(it.type) && !it.equipped) toggleEquip(id); // drop On You = carry + auto-equip
+      if (it && isEquippableType(it.type) && !it.equipped) toggleEquip(id);
     }
     if (crossedBox) forceToast(dest === null ? takeToast(dragged.name) : moveToast(dragged.name, zoneLabel(dest)), 'info');
   }

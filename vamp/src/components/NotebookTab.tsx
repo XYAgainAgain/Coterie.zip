@@ -16,7 +16,7 @@ function isNoteDrag(e: DragEvent): boolean {
   return Array.from(e.dataTransfer?.types ?? []).includes(NOTE_DRAG_TYPE);
 }
 
-// All rendered markdown comes from user-authored note content (trusted, not external)
+// Rendered markdown is the user's own note content (trusted)
 
 function NoteCard({ note, index, onMaximize }: {
   note: Note;

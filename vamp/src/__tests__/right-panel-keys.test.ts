@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { onActivateKey } from '../components/right-panel/MovesPanel';
+import { onActivateKey } from '../utils/onActivateKey';
 
 function press(key: string, fromChild = false) {
   const bar = document.createElement('div');

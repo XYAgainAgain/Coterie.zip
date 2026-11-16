@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-/* three/webgpu re-exports the same API as three with WebGPURenderer */
+/* The same API as three, plus WebGPURenderer */
 declare module 'three/webgpu' {
   export * from 'three';
   export class WebGPURenderer {

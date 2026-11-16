@@ -37,11 +37,7 @@ export function splitByHeading(tokens: Token[], depth: number): Section[] {
   return sections;
 }
 
-/**
- * Finds the list whose items contain at least one of the expected
- * bold-label names. Skips narrative lists (e.g., Neonate's decade
- * memories) whose bold labels don't match any expected field.
- */
+/** Skips narrative lists whose bold labels match no expected field (Neonate's decade memories). */
 export function findFieldList(tokens: Token[], expectedLabels: string[]): Tokens.ListItem[] {
   const expected = new Set(expectedLabels);
   for (const token of tokens) {
@@ -54,10 +50,7 @@ export function findFieldList(tokens: Token[], expectedLabels: string[]): Tokens
   throw new Error(`No field list found matching labels: ${expectedLabels.join(', ')}`);
 }
 
-/**
- * Extracts a **Label:** value pair from a list item's raw text.
- * Returns null if the item doesn't match the bold-label pattern.
- */
+/** Parses a **Label:** value pair; null when the item doesn't match. */
 export function extractBoldField(item: Tokens.ListItem): BoldField | null {
   const raw = item.text;
   const match = raw.match(/^\*\*(.+?):\*\*\s*([\s\S]*)$/);
@@ -65,10 +58,7 @@ export function extractBoldField(item: Tokens.ListItem): BoldField | null {
   return { label: match[1].trim(), value: match[2].trim() };
 }
 
-/**
- * Extracts a bold-label field from a paragraph's raw text.
- * Used for standalone bold fields like **Embraced:** date range.
- */
+/** For standalone bold fields like **Embraced:** */
 export function extractBoldFieldFromParagraph(tokens: Token[]): BoldField | null {
   for (const token of tokens) {
     if (token.type !== 'paragraph') continue;
@@ -81,7 +71,7 @@ export function extractBoldFieldFromParagraph(tokens: Token[]): BoldField | null
   return null;
 }
 
-/** Collect prose paragraphs preceding a section's field list, joined as markdown. */
+/** Paragraphs before the field list, joined as markdown */
 export function collectLeadingProse(tokens: Token[], expectedLabels: string[]): string {
   const expected = new Set(expectedLabels);
   const paras: string[] = [];
@@ -98,7 +88,6 @@ export function collectLeadingProse(tokens: Token[], expectedLabels: string[]): 
   return paras.join('\n\n').trim();
 }
 
-/** Recursively extract plain text from a token, stripping all formatting. */
 export function plainText(token: Token): string {
   if ('text' in token && typeof token.text === 'string') {
     if ('tokens' in token && Array.isArray(token.tokens) && token.tokens.length > 0) {
@@ -112,7 +101,6 @@ export function plainText(token: Token): string {
   return '';
 }
 
-/** Collect all fields from a field list into a Map for easy lookup. */
 export function collectFields(items: Tokens.ListItem[]): Map<string, string> {
   const fields = new Map<string, string>();
   for (const item of items) {
@@ -124,7 +112,6 @@ export function collectFields(items: Tokens.ListItem[]): Map<string, string> {
   return fields;
 }
 
-/** Get a required field from a field map, throwing if missing. */
 export function requireField(fields: Map<string, string>, label: string, context: string): string {
   const value = fields.get(label);
   if (value === undefined || value === '') {
