@@ -114,11 +114,17 @@ custom_dir = "overrides"
 favicon = "assets/images/favicon.svg"
 features = [
   "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.instant.progress",
+  "navigation.path",
   "navigation.tracking",
   "navigation.top",
   "navigation.footer",
+  "search.suggest",
   "search.highlight",
+  "search.share",
   "content.code.copy",
+  "content.action.copy",
   "toc.follow",
 ]
 
@@ -174,5 +180,123 @@ alternate_style = true
 [project.markdown_extensions.zensical.extensions.glightbox]
 skip_classes = ["darkpack-logo", "pron-btn"]
 
+# Not from the homepage: its links land on long section openers
+[[project.markdown_extensions.zensical.extensions.preview.configurations]]
+sources.exclude = ["index.md"]
+targets.include = [
+  "core-systems/*",
+  "the-vampiric-condition/*",
+  "your-kindred/*",
+  "your-coterie/*",
+  "disciplines/*",
+  "storyteller/*",
+]
+
 [project.validation]
 invalid_links = true
+
+[project.plugins.llmstxt]
+full_output = "llms-full.txt"
+markdown_description = """
+A free, street-level vampire tabletop RPG built on the Powered by the Apocalypse (PbtA) framework, adapting Vampire: The Masquerade V5 into a fiction-first game of personal horror at middling crunch (medium rules complexity). Small coteries navigate the dusk-to-dawn hours: messy drama and consequences over centuries-spanning politics. Released free under CC0 1.0 and Dark Pack compliant: an unofficial, non-commercial fan project using Paradox Interactive's materials with permission. A free companion web app, Vamp, is in development: a native character sheet with a built-in dice roller.
+
+Key facts:
+- PbtA bones, VTM fangs: fiction-first Moves and Playbooks with Clans, Disciplines, Hunger, and Humanity
+- Middling crunch: aims for medium rules complexity, snappier than VTM's dots and dice pools
+- Five character stats: Blood, Shadow, Resolve, Demeanor, Wits
+- Five coterie stats: Clout, Cohesion, Charm, Claim, Currency
+- 22 Playbooks (14 Clan, 8 Clanless) and 17 Disciplines
+- Basic Roll = 2d6 + stat; outcomes: 6- failure, 7–9 mixed success, 10+ success, 12+ critical (all 1s = Fanged Failure)
+- Vamp character sheet app (in development, not yet publicly released): guided creation, built-in 3D dice roller, custom theming, and trackers
+- 4–7 players, one of them the Storyteller
+- Dark Pack compliant; full rules at https://coterie.zip, built with Zensical and hosted on GitHub Pages
+"""
+
+[project.plugins.llmstxt.sections]
+"Coterie" = [
+  "index.md",
+]
+"Core Systems" = [
+  { "core-systems/how-to-play.md" = "The fiction-first approach and how a session flows" },
+  { "core-systems/individual-stats.md" = "The five character stats and what each governs" },
+  { "core-systems/rolling-dice.md" = "The dice mechanic and its outcome tiers (6-, 7–9, 10+)" },
+  { "core-systems/basic-moves.md" = "The core moves every character can trigger" },
+  { "core-systems/harm-healing.md" = "Taking, tracking, and recovering from injury" },
+  { "core-systems/combat.md" = "Resolving violence within the Move framework" },
+  { "core-systems/debt.md" = "Favors owed and owing between characters" },
+  { "core-systems/clocks.md" = "Segmented progress and threat trackers" },
+]
+"The Vampiric Condition" = [
+  { "the-vampiric-condition/kith-kindred.md" = "What vampires are in Coterie's world" },
+  { "the-vampiric-condition/hunger.md" = "The Hunger track and feeding" },
+  { "the-vampiric-condition/humanity.md" = "Holding onto (or losing) your humanity" },
+  { "the-vampiric-condition/age-brackets.md" = "How a vampire's age shapes play" },
+  { "the-vampiric-condition/blood-potency.md" = "The strength of the Blood and what it unlocks" },
+  { "the-vampiric-condition/blood-potency-table.md" = "Reference table for Blood Potency effects" },
+]
+"Your Kindred" = [
+  { "your-kindred/creating-your-character.md" = "Step-by-step character creation" },
+  { "your-kindred/predator-types.md" = "How your character hunts and feeds" },
+  { "your-kindred/optional-extras.md" = "Folkloric Banes and other add-ons" },
+  { "your-kindred/advancement.md" = "Earning XP and growing your character" },
+]
+"Clan Playbooks" = [
+  "your-kindred/banu-haqim.md",
+  "your-kindred/brujah.md",
+  "your-kindred/gangrel.md",
+  "your-kindred/hecata.md",
+  "your-kindred/lasombra.md",
+  "your-kindred/malkavian.md",
+  "your-kindred/the-ministry.md",
+  "your-kindred/nosferatu.md",
+  "your-kindred/ravnos.md",
+  "your-kindred/salubri.md",
+  "your-kindred/toreador.md",
+  "your-kindred/tremere.md",
+  "your-kindred/tzimisce.md",
+  "your-kindred/ventrue.md",
+]
+"Clanless Playbooks" = [
+  "your-kindred/baali.md",
+  "your-kindred/caitiff.md",
+  "your-kindred/daughter-of-cacophony.md",
+  "your-kindred/devorari.md",
+  "your-kindred/gargoyle.md",
+  "your-kindred/ghoul.md",
+  "your-kindred/osirian.md",
+  "your-kindred/thin-blood.md",
+]
+"Your Coterie" = [
+  { "your-coterie/what-is-a-coterie.md" = "The group as a unit of play" },
+  { "your-coterie/creating-your-coterie.md" = "Building the shared coterie" },
+  { "your-coterie/coterie-stats.md" = "Clout, Cohesion, Charm, Claim, Currency" },
+  { "your-coterie/coterie-moves.md" = "Moves the coterie makes together" },
+  { "your-coterie/coterie-types.md" = "Templates for what the coterie is about" },
+  { "your-coterie/coterie-stat-reference-tables.md" = "Reference tables for coterie stats" },
+]
+"Disciplines" = [
+  { "disciplines/general-rules.md" = "How Disciplines and their Powers work" },
+  "disciplines/animalism.md",
+  "disciplines/auspex.md",
+  "disciplines/bardo.md",
+  "disciplines/blood-sorcery.md",
+  "disciplines/celerity.md",
+  "disciplines/daimonion.md",
+  "disciplines/dominate.md",
+  "disciplines/fortitude.md",
+  "disciplines/melpominee.md",
+  "disciplines/obfuscate.md",
+  "disciplines/oblivion.md",
+  "disciplines/potence.md",
+  "disciplines/presence.md",
+  "disciplines/protean.md",
+  "disciplines/psychotrophia.md",
+  "disciplines/thin-blood-alchemy.md",
+  "disciplines/visceratika.md",
+]
+"Storyteller Guidance" = [
+  { "storyteller/index.md" = "Running the game as the Storyteller" },
+]
+"Appendices" = [
+  { "storyteller/items-and-tags.md" = "The Item and Tag system; critical reading for Storytellers" },
+]

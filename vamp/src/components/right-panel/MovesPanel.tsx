@@ -24,9 +24,11 @@ function tierClass(tier: string): string {
   return '';
 }
 
+/* Tier keys use a hyphen ("7-9"); the label shows the rulebook's en dash */
 function tierLabel(tier: string): string {
-  if (tier.startsWith('12')) return `Advanced: ${tier}`;
-  return `On a ${tier}`;
+  const shown = tier.replace(/(\d)-(\d)/, '$1–$2');
+  if (shown.startsWith('12')) return `Advanced: ${shown}`;
+  return `On a ${shown}`;
 }
 
 const BLUSH_COLORS =['#e8a0b0', '#d8a0b8', '#c8a4c0', '#b8a8c0', '#a8acc0', '#a0b0c8', '#c8c8d0'];
