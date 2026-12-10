@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   blankInitiative, addOpponent, renameOpponent, setOpponentTpr, removeOpponent,
   setTurnPosition, mergeLadder, nextTurn, prevTurn, coerceInitiative, opponentColor,
-  resolveTurn, keepCurrent,
+  resolveTurn, keepCurrent, BOTTOM_SLOT,
   type InitiativeState, type OpponentEntry, type TurnEntry, type PcLadderInput,
 } from '../state/stInitiativeLogic';
 
@@ -46,28 +46,28 @@ describe('mergeLadder (PC autosort + turn-entry slotting)', () => {
 
 describe('turn-entry spawning, labels, and duplicate-name suffixing', () => {
   it('spawns TPR separate turn entries, numbered T1..TN in ladder order', () => {
-    const s = addOpponent(blankInitiative(), 'Bad Guy', 3, 0);
+    const s = addOpponent(blankInitiative(), 'Bad Guy', 3);
     const rows = mergeLadder([], s);
     expect(names(rows)).toEqual(['Bad Guy (T1)', 'Bad Guy (T2)', 'Bad Guy (T3)']);
   });
 
   it('omits the T-number for a single-turn opponent', () => {
-    const s = addOpponent(blankInitiative(), 'Lone Wolf', 1, 0);
+    const s = addOpponent(blankInitiative(), 'Lone Wolf', 1);
     expect(names(mergeLadder([], s))).toEqual(['Lone Wolf']);
   });
 
   it('suffixes duplicate base names A/B (retroactively) and prefixes it before the turn', () => {
-    let s = addOpponent(blankInitiative(), 'Bad Guy', 2, 0);
-    s = addOpponent(s, 'Bad Guy', 1, 0);
+    let s = addOpponent(blankInitiative(), 'Bad Guy', 2);
+    s = addOpponent(s, 'Bad Guy', 1);
     expect(names(mergeLadder([], s))).toEqual(['Bad Guy A (T1)', 'Bad Guy A (T2)', 'Bad Guy B']);
   });
 
   it('gives each opponent a distinct auto-assigned color, reused after removal', () => {
-    let s = addOpponent(blankInitiative(), 'A', 1, 0);
-    s = addOpponent(s, 'B', 1, 0);
+    let s = addOpponent(blankInitiative(), 'A', 1);
+    s = addOpponent(s, 'B', 1);
     expect(s.opponents.map(o => o.color)).toEqual([0, 1]);
     s = removeOpponent(s, s.opponents[0].id);
-    s = addOpponent(s, 'C', 1, 0);
+    s = addOpponent(s, 'C', 1);
     expect(s.opponents.map(o => o.color).sort()).toEqual([0, 1]);
     const rows = mergeLadder([], s).filter(r => r.kind === 'npc') as Extract<ReturnType<typeof mergeLadder>[number], { kind: 'npc' }>[];
     expect(new Set(rows.map(r => r.color)).size).toBe(2);
@@ -81,30 +81,36 @@ describe('turn-entry spawning, labels, and duplicate-name suffixing', () => {
 });
 
 describe('add / rename / TPR / remove opponents', () => {
-  it('adds an opponent with a trimmed name and TPR turn entries at the bottom (slot = PC count)', () => {
-    const out = addOpponent(blankInitiative(), '  Ghoul  ', 3, 2);
+  it('adds an opponent with a trimmed name and TPR turn entries at the bottom', () => {
+    const out = addOpponent(blankInitiative(), '  Ghoul  ', 3);
     expect(out.opponents).toHaveLength(1);
     expect(out.opponents[0].name).toBe('Ghoul');
     expect(out.turns).toHaveLength(3);
-    expect(out.turns.every(t => t.slot === 2 && t.opponentId === out.opponents[0].id)).toBe(true);
+    expect(out.turns.every(t => t.slot === BOTTOM_SLOT && t.opponentId === out.opponents[0].id)).toBe(true);
+  });
+
+  it('keeps a bottom opponent below a PC who joins later', () => {
+    const s = addOpponent(blankInitiative(), 'Ghoul', 1);
+    expect(keys(mergeLadder([pc('a', 10), pc('b', null)], s)).at(-1)).toBe('npc:' + s.turns[0].id);
   });
 
   it('floors a bad TPR to 1', () => {
-    expect(addOpponent(blankInitiative(), 'x', 0, 0).turns).toHaveLength(1);
+    expect(addOpponent(blankInitiative(), 'x', 0).turns).toHaveLength(1);
   });
 
   it('renames the shared opponent (every turn row follows)', () => {
-    const s = addOpponent(blankInitiative(), 'Old', 2, 0);
+    const s = addOpponent(blankInitiative(), 'Old', 2);
     const out = renameOpponent(s, s.opponents[0].id, 'New');
     expect(names(mergeLadder([], out))).toEqual(['New (T1)', 'New (T2)']);
   });
 
   it('growing TPR appends new turns at the bottom, preserving surviving turn positions', () => {
     const pcs = [pc('a', 10)];
-    let s = addOpponent(blankInitiative(), 'G', 1, 0);
+    let s = addOpponent(blankInitiative(), 'G', 1);
+    s = { ...s, turns: s.turns.map(t => ({ ...t, slot: 0 })) };
     const id = s.opponents[0].id;
     expect(keys(mergeLadder(pcs, s))).toEqual(['npc:' + s.turns[0].id, 'pc:a']);
-    s = setOpponentTpr(s, id, 3, 1);
+    s = setOpponentTpr(s, id, 3);
     const rows = mergeLadder(pcs, s);
     expect(rows[0].kind).toBe('npc');
     expect(rows[1].key).toBe('pc:a');
@@ -113,22 +119,22 @@ describe('add / rename / TPR / remove opponents', () => {
   });
 
   it('shrinking TPR drops the highest T-numbers, keeping the earlier turns put', () => {
-    let s = addOpponent(blankInitiative(), 'G', 3, 0);
+    let s = addOpponent(blankInitiative(), 'G', 3);
     const id = s.opponents[0].id;
     const firstTwo = s.turns.slice(0, 2).map(t => t.id);
-    s = setOpponentTpr(s, id, 2, 0);
+    s = setOpponentTpr(s, id, 2);
     expect(s.turns.map(t => t.id)).toEqual(firstTwo);
   });
 
   it('TPR change is a no-op when the count is unchanged or the opponent is missing', () => {
-    const s = addOpponent(blankInitiative(), 'G', 2, 0);
-    expect(setOpponentTpr(s, s.opponents[0].id, 2, 0)).toBe(s);
-    expect(setOpponentTpr(s, 'ghost', 5, 0)).toBe(s);
+    const s = addOpponent(blankInitiative(), 'G', 2);
+    expect(setOpponentTpr(s, s.opponents[0].id, 2)).toBe(s);
+    expect(setOpponentTpr(s, 'ghost', 5)).toBe(s);
   });
 
   it('removing an opponent drops it and all its turn entries; no-op by reference when missing', () => {
-    let s = addOpponent(blankInitiative(), 'A', 2, 0);
-    s = addOpponent(s, 'B', 1, 0);
+    let s = addOpponent(blankInitiative(), 'A', 2);
+    s = addOpponent(s, 'B', 1);
     const aId = s.opponents[0].id;
     const out = removeOpponent(s, aId);
     expect(out.opponents.map(o => o.name)).toEqual(['B']);
@@ -165,6 +171,13 @@ describe('setTurnPosition (drag one turn entry within the merged ladder)', () =>
   it('is a no-op for an unknown turn id', () => {
     const s = state([opp('x')], [trn('n', 'x', 0)]);
     expect(setTurnPosition(s, pcs, 'ghost', 0)).toBe(s);
+  });
+
+  it('leaves an untouched entry\'s slot alone while a PC is off the roster', () => {
+    const s = state([opp('x'), opp('y')], [trn('x1', 'x', 1), trn('y1', 'y', BOTTOM_SLOT)]);
+    const out = setTurnPosition(s, [pc('a', 10)], 'y1', 1);
+    expect(out.turns.find(t => t.id === 'x1')?.slot).toBe(1);
+    expect(keys(mergeLadder(pcs, out))).toEqual(['pc:a', 'npc:x1', 'pc:b', 'npc:y1']);
   });
 });
 
@@ -207,8 +220,8 @@ describe('coerceInitiative', () => {
   });
 
   it('is idempotent on its own output', () => {
-    let s = addOpponent(blankInitiative(), 'Bad Guy', 3, 1);
-    s = addOpponent(s, 'Bad Guy', 1, 0);
+    let s = addOpponent(blankInitiative(), 'Bad Guy', 3);
+    s = addOpponent(s, 'Bad Guy', 1);
     const once = coerceInitiative(JSON.parse(JSON.stringify(s)));
     const twice = coerceInitiative(JSON.parse(JSON.stringify(once)));
     expect(twice).toEqual(once);

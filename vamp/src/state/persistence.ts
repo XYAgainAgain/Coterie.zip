@@ -19,6 +19,7 @@ import type { CoterieState, CoterieMember } from './coterie';
 import { buildMemberSummary, memberSummaryEqual } from './memberSummary';
 import type { Clock } from './character';
 import type { RollLogEntry } from '../dice/types';
+import { flushRollOutcome } from '../dice/rollOutcome';
 import { idbGet, idbPut, idbDelete, idbGetAll } from './idb';
 import { showToast } from './toasts';
 import { firestoreSafe } from './firestoreSafe';
@@ -254,22 +255,25 @@ async function writeNotesSub(id: string, uid: string, notes: Note[]): Promise<vo
   await setDoc(notesDoc(id), { ownerId: uid, notes: firestoreSafe(notes), updatedAt: serverTimestamp() });
 }
 
-/* Writes the sub before deleting the parent field, so a failed write can't lose notes. */
-async function reconcileNotes(id: string, uid: string, cloudAuthoritative: boolean, parentHadNotes: boolean, isCurrent: () => boolean): Promise<void> {
-  if (!uid) return;
+/* Writes the sub before deleting the parent field, so a failed write can't lose notes.
+   True only when the read hit the server and any sub write landed. */
+async function reconcileNotes(id: string, uid: string, cloudAuthoritative: boolean, parentHadNotes: boolean, isCurrent: () => boolean): Promise<boolean> {
+  if (!uid) return false;
   let subExists = false;
   let subNotes: Note[] = [];
+  let fromServer = false;
   try {
     const snap = await getDoc(notesDoc(id));
+    fromServer = !snap.metadata.fromCache;
     if (snap.exists()) { subExists = true; subNotes = (snap.data().notes as Note[]) ?? []; }
   } catch {
     /* Unknown cloud notes: block sub writes so local notes can't clobber them. */
     notesUnreconciledId = id;
     if (isCurrent()) showToast("Couldn't load your Notebook. Notebook changes won't sync until you reload.", 'warning');
-    return;
+    return false;
   }
   if (notesUnreconciledId === id) notesUnreconciledId = null;
-  if (!isCurrent()) return;
+  if (!isCurrent()) return false;
 
   const plan = planNotesReconcile({ subExists, cloudAuthoritative, parentHasNotesField: parentHadNotes });
 
@@ -280,15 +284,16 @@ async function reconcileNotes(id: string, uid: string, cloudAuthoritative: boole
       const rec = await idbGet<IDBCharacterRecord>('characters', id);
       if (rec) await idbPut('characters', { ...rec, notes: subNotes });
     } catch {}
-    if (!isCurrent()) return;
+    if (!isCurrent()) return false;
   }
   if (plan.writeSub) {
     try { await writeNotesSub(id, uid, character.value.notes); }
-    catch { return; }
+    catch { return false; }
   }
   if (plan.deleteParentField) {
     try { await setDoc(doc(db, 'characters', id), { notes: deleteField(), updatedAt: serverTimestamp() }, { merge: true }); } catch {}
   }
+  return fromServer;
 }
 
 /* activeCoterie must match the active character's Coterie: saveCharacter attaches it, so a stale one enrolls. */
@@ -309,6 +314,7 @@ let notesUnreconciledId: string | null = null;
 let unloadedCoterie: { charId: string; coterieId: string } | null = null;
 
 export async function loadCharacter(id: string): Promise<void> {
+  flushRollOutcome();
   const gen = ++charLoadGen;
   const isCurrent = () => gen === charLoadGen;
   /* Cancels the previous character's in-flight Coterie load */
@@ -385,7 +391,8 @@ export async function loadCharacter(id: string): Promise<void> {
     }
 
     /* Same conflict rule as the parent-field overwrite above */
-    await reconcileNotes(id, uid, fsFresher || !localPending, 'notes' in raw, isCurrent);
+    const notesSynced = await reconcileNotes(id, uid, fsFresher || !localPending, 'notes' in raw, isCurrent);
+    if (isCurrent() && notesSynced && !snap.metadata.fromCache) console.info(`[Sync] ${character.value.name || 'Sheet'} ${fsFresher ? 'synced with the cloud' : 'loaded; local edits uploading'}`);
   } catch (err) {
     if (!isCurrent()) return;
     if (!loaded) throw err;
@@ -498,6 +505,7 @@ async function saveCharacter(
 }
 
 export async function createCharacter(initial: Partial<CharacterState> = {}): Promise<string> {
+  flushRollOutcome();
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Not authenticated');
 
@@ -807,6 +815,7 @@ export function onLeaveFlush(flush: () => void): () => void {
 
 /* Flushes debounced edits on tab close; pagehide fires on mobile, unlike beforeunload. */
 window.addEventListener('pagehide', () => {
+  flushRollOutcome();
   for (const flush of leaveFlushes) flush();
   void flushSave();
   flushCoterieSave();
@@ -921,8 +930,6 @@ function applyCoterie(data: Record<string, unknown>, dirty: ReadonlySet<CoterieO
   }
   /* A dirty field keeps its exact ref: saveCoterie's ref-equality guard-clear depends on it */
   const cur = coterieState.value;
-  if (dirty.size > 0) console.log('[CoterieSync] applyCoterie preserving dirty fields', [...dirty]);
-  else console.log('[CoterieSync] applyCoterie OVERWRITE from server; stats', data.stats, 'haven', data.havenDescription);
   coterieState.value = {
     typeName: dirty.has('typeName') ? cur.typeName : ((data.typeName as string) ?? ''),
     stats: dirty.has('stats') ? cur.stats
@@ -1103,8 +1110,7 @@ export async function setMyInitiative(value: number | null): Promise<void> {
 }
 
 /* false when the roll didn't land */
-export async function appendCoterieRoll(entry: RollLogEntry): Promise<boolean> {
-  const coterieId = activeCoterie.value;
+export async function appendCoterieRoll(entry: RollLogEntry, coterieId = activeCoterie.value): Promise<boolean> {
   if (!coterieId) return false;
   try {
     const ref = doc(db, 'coteries', coterieId);
@@ -1192,21 +1198,33 @@ export async function moveHavenItem(id: string, target: string): Promise<boolean
   return moved;
 }
 
+export function strandsHavenContents(haven: Item[], id: string, patch: Partial<Omit<Item, 'id'>>): boolean {
+  const item = haven.find(i => i.id === id);
+  return !!item && isContainerItem(item) && !isContainerItem({ ...item, ...patch }) && haven.some(i => i.containerId === id);
+}
+
+export const HAVEN_CONTAINER_HOLDS_ITEMS = 'That container holds items now, so it stays a container.';
+
 /* Transaction, since havenItems is externally owned and never dirty-gated */
 export async function updateHavenItem(id: string, patch: Partial<Omit<Item, 'id'>>): Promise<void> {
   const coterieId = activeCoterie.value;
   if (!coterieId) return;
   const ref = doc(db, 'coteries', coterieId);
+  let refused = false;
   try {
     await runTransaction(db, async (txn) => {
+      refused = false;
       const snap = await txn.get(ref);
       if (!snap.exists()) return;
       const haven: Item[] = snap.data().havenItems ?? [];
+      if (strandsHavenContents(haven, id, patch)) { refused = true; return; }
       txn.update(ref, { havenItems: haven.map(i => (i.id === id ? { ...i, ...patch } : i)), updatedAt: serverTimestamp() });
     });
   } catch {
     forceToast('Could not update that Haven item right now. Try again?', 'warning');
+    return;
   }
+  if (refused) forceToast(HAVEN_CONTAINER_HOLDS_ITEMS, 'warning');
 }
 
 /* Children spill up to the removed item's location, so contents are never destroyed */
@@ -1286,7 +1304,6 @@ export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missin
 /* Firestore ends a listener on error, so retry once; a second failure tells the user */
 function attachCoterieListener(coterieId: string, gen: number, retried: boolean): void {
   coterieUnsub = onSnapshot(doc(db, 'coteries', coterieId), snap => {
-    console.log('[CoterieSync] snapshot pending=', snap.metadata.hasPendingWrites, 'dirty=', [...coterieDirtyFields.value], 'exists=', snap.exists());
     /* Skip local write echoes */
     if (!snap.exists() || snap.metadata.hasPendingWrites) return;
     applyCoterie(snap.data(), coterieDirtyFields.value);
@@ -1331,7 +1348,6 @@ export async function saveCoterie(): Promise<void> {
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
   for (const f of dirtyAtWrite) payload[f] = c[f];
   if (writeClock) payload.masqueradeClock = clockAtWrite;
-  console.log('[CoterieSync] saveCoterie writing', [...dirtyAtWrite], writeClock ? '+ clock' : '');
   try {
     await setDoc(doc(db, 'coteries', id), payload, { merge: true });
     coterieSaveFailures = 0;

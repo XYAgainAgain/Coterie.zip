@@ -72,7 +72,7 @@ export class DiceEngine {
 
     this.renderer.createSpinnerCube(this.faceTextures);
     this.renderer.setDieFaceMaps(this.faceTextures);
-    this.renderer.warmDiePipelines();
+    await this.renderer.warmDiePipelines();
     const pos = this.renderer.getSpinnerWorldPosition();
     console.log('[Dice] Spinner + %d face textures ready (%s theme, world %.1f,%.1f,%.1f)',
       this.faceTextures.length, theme, pos?.x, pos?.y, pos?.z);

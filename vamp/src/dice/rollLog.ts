@@ -26,16 +26,35 @@ effect(() => { writeLS('vamp-rolllog-collapsed', String(rollLogCollapsed.value))
 
 type RollInput = Omit<RollLogEntry, 'id' | 'who' | 'characterId' | 'ts'>;
 
-/* Every roll path feeds this. On /st rolls go to the Storyteller and follow the ST's roll-visibility mode. */
-export function recordRoll(input: RollInput): void {
+export interface RollContext {
+  isStRoll: boolean;
+  who: string;
+  characterId: string;
+  coterieId: string | null;
+  mode: 'public' | 'secret' | 'hidden';
+}
+
+/* Taken when the roll starts, so a sheet switched mid-animation can't claim it */
+export function rollContext(): RollContext {
   const isStRoll = stDashboardActive.value;
-  const mode = isStRoll ? stState.value.stRollMode : 'public';
+  return {
+    isStRoll,
+    who: isStRoll ? 'Storyteller' : (character.value.name.trim() || 'Someone'),
+    characterId: isStRoll ? '' : (activeCharacterId.value ?? ''),
+    coterieId: activeCoterie.value,
+    mode: isStRoll ? stState.value.stRollMode : 'public',
+  };
+}
+
+/* Every roll path feeds this. On /st rolls go to the Storyteller and follow the ST's roll-visibility mode. */
+export function recordRoll(input: RollInput, ctx: RollContext = rollContext()): void {
+  const { isStRoll, coterieId, mode } = ctx;
 
   const entry: RollLogEntry = {
     ...input,
     id: crypto.randomUUID(),
-    who: isStRoll ? 'Storyteller' : (character.value.name.trim() || 'Someone'),
-    characterId: isStRoll ? '' : (activeCharacterId.value ?? ''),
+    who: ctx.who,
+    characterId: ctx.characterId,
     ts: Date.now(),
   };
 
@@ -48,17 +67,16 @@ export function recordRoll(input: RollInput): void {
       id: entry.id, who: 'Storyteller', characterId: '', ts: entry.ts,
       kept: [], dropped: [], statName: '', statValue: 0, forwardMod: 0, ongoingMod: 0, total: 0,
       secret: true,
-    });
+    }, coterieId);
     return;
   }
 
   /* Local stays empty in a Coterie, so its rolls can't leak into the solo view if the character leaves */
-  const coterieId = activeCoterie.value;
   if (!coterieId) {
     rollLog.value = [entry, ...rollLog.value].slice(0, MAX_LOG);
     return;
   }
-  void appendCoterieRoll(entry).then(shared => {
+  void appendCoterieRoll(entry, coterieId).then(shared => {
     if (shared) return;
     unsharedRolls.value = [{ coterieId, entry }, ...unsharedRolls.value].slice(0, MAX_LOG);
     if (warnedUnshared) return;

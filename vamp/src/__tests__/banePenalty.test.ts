@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { character } from '../state/character';
+import { character, addModifier, BLOOD_SURGE_SOURCE } from '../state/character';
 import { banePenalty } from '../state/derived';
 
 const dice = { next: [3, 4] };
@@ -34,5 +34,18 @@ describe('Inner Song Bane (Daughter of Cacophony)', () => {
     const r = rollMove('Wits');
     expect(r.baneMod).toBe(0);
     expect(r.result.total).toBe(12 + character.value.stats.Wits);
+  });
+});
+
+describe('forced rolls', () => {
+  it('leave an armed Blood Surge and the bank untouched; a plain roll spends it', async () => {
+    const { rollMove } = await import('../dice/rollMove');
+    character.value = { ...character.value, playbook: 'Toreador', modifiers: [], bloodSurgeAdvantages: 2 };
+    addModifier({ type: 'advantage', target: null, source: BLOOD_SURGE_SOURCE });
+    expect(rollMove('Blood', { forced: 'advantage' }).advantage).toBe('advantage');
+    expect(character.value.modifiers).toHaveLength(1);
+    expect(character.value.bloodSurgeAdvantages).toBe(2);
+    rollMove('Blood');
+    expect(character.value.modifiers).toEqual([]);
   });
 });

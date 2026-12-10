@@ -1,4 +1,4 @@
-import { signal, computed } from '@preact/signals';
+import { signal, computed, effect } from '@preact/signals';
 import { character, updateCharacter } from './character';
 import {
   type CreationStep,
@@ -7,7 +7,7 @@ import {
   currentStepWarning, stepIrrelevant, goToStep,
 } from './creation';
 import { TOUR_STEPS } from './tour';
-import { exitSplit, type RPanelTab, type ContentTab } from './panel';
+import { exitSplit, readLS, writeLS, removeLS, type RPanelTab, type ContentTab } from './panel';
 import { activeCharacterId } from './persistence';
 
 export type GuidePhase = 'creation' | 'tour';
@@ -101,12 +101,40 @@ export function startGuide() {
   creationStep.value = ALL_GUIDE_STEPS[idx].creationStep ?? resumeStep;
 }
 
-export function resumeGuideForTour() {
+/* Per device: a reload mid-tour lands back on the same stop */
+const tourKey = (id: string) => `vamp-tour-step:${id}`;
+effect(() => {
+  const step = currentGuideStep.value;
+  if (guideActive.value && step.phase === 'tour' && guideOwner) writeLS(tourKey(guideOwner), step.id);
+});
+
+export function resumeGuideForTour(stepId?: string) {
+  if (guideActive.value && guideOwner !== null && guideOwner === activeCharacterId.value) return;
   guideOwner = activeCharacterId.value;
   guideActive.value = true;
   exitSplit();
+  const saved = stepId ? ALL_GUIDE_STEPS.findIndex(s => s.id === stepId && s.phase === 'tour') : -1;
   const tourStart = ALL_GUIDE_STEPS.findIndex(s => s.phase === 'tour');
-  guideStepIndex.value = tourStart >= 0 ? tourStart : 0;
+  guideStepIndex.value = saved >= 0 ? saved : tourStart >= 0 ? tourStart : 0;
+}
+
+/* Drops a guide without completing it, so its owner keeps its flags and saved stop */
+function stopGuide() {
+  creationMode.value = false;
+  guideActive.value = false;
+  guideStepIndex.value = 0;
+  guideOwner = null;
+}
+
+const ownsSheet = () => guideOwner === activeCharacterId.value;
+
+/* Called once the sheet's character is loaded */
+export function resumeGuideOnLoad() {
+  if (guideActive.value && !ownsSheet()) stopGuide();
+  if (!character.value.creationComplete) { startGuide(); return; }
+  const id = activeCharacterId.value;
+  const saved = id ? readLS(tourKey(id)) : null;
+  if (saved && !character.value.tourComplete) resumeGuideForTour(saved);
 }
 
 function guideStepSkipped(step: GuideStep): boolean {
@@ -155,6 +183,7 @@ export function prevGuideStep() {
 }
 
 export function skipGuide() {
+  if (!ownsSheet()) { stopGuide(); return; }
   const step = currentGuideStep.value;
   if (step.phase === 'creation') {
     updateCharacter({ creationComplete: true });
@@ -163,6 +192,7 @@ export function skipGuide() {
 }
 
 export function finishCreation() {
+  if (!ownsSheet()) { stopGuide(); return; }
   creationMode.value = false;
   updateCharacter({ creationComplete: true });
   const tourStart = ALL_GUIDE_STEPS.findIndex(s => s.phase === 'tour');
@@ -170,9 +200,9 @@ export function finishCreation() {
 }
 
 function completeGuide() {
-  creationMode.value = false;
-  guideActive.value = false;
-  guideStepIndex.value = 0;
+  if (!ownsSheet()) { stopGuide(); return; }
+  if (guideOwner) removeLS(tourKey(guideOwner));
+  stopGuide();
   updateCharacter({ tourComplete: true, creationComplete: true });
 }
 

@@ -30,6 +30,7 @@ import {
 import {
   performRoll, performHungerCheck, performRemorseCheck, performQuickHeal, performBloodSurge, forcedAdvantage, rollOptionsFromEvent,
 } from '../dice/rollMove';
+import { flushRollOutcome } from '../dice/rollOutcome';
 import { editMode, viewingOtherSheet, portraitMinimized } from '../state/ui';
 import { masqueradeClock, fillMasquerade, unfillMasquerade, coterieState } from '../state/coterie';
 import {
@@ -49,7 +50,7 @@ import { creationMode, creationStep, stepComplete, STEP_ZONE } from '../state/cr
 import { type TourZone } from '../state/tour';
 import {
   guideActive, currentGuideStep, isCreationPhase, isTourPhase,
-  startGuide,
+  startGuide, resumeGuideOnLoad,
 } from '../state/guide';
 import type { StatName } from '../data/types';
 import type { Bio, Clock } from '../state/character';
@@ -1953,6 +1954,7 @@ function MiniIdentityCard() {
 
 /* Preact runs parent cleanups before children's, so this waits a microtask for the fields' flushes */
 function flushSaveAfterFields() {
+  flushRollOutcome();
   queueMicrotask(() => { void flushSave(); });
 }
 
@@ -1968,7 +1970,7 @@ export function CharacterSheet({ slug }: { slug?: string }) {
     if (!slug || slug === 'new') return;
 
     if (activeCharacterId.value === slug) {
-      if (!character.value.creationComplete) startGuide();
+      resumeGuideOnLoad();
       return flushSaveAfterFields;
     }
 
@@ -1977,11 +1979,7 @@ export function CharacterSheet({ slug }: { slug?: string }) {
     /* A superseded load still resolves; only the latest slug's load may touch this sheet */
     let stale = false;
     loadCharacter(slug)
-      .then(() => {
-        if (!stale && !character.value.creationComplete) {
-          startGuide();
-        }
-      })
+      .then(() => { if (!stale) resumeGuideOnLoad(); })
       .catch(err => { if (!stale) loadError.value = err instanceof Error ? err.message : String(err); })
       .finally(() => { if (!stale) loading.value = false; });
     return () => { stale = true; flushSaveAfterFields(); };

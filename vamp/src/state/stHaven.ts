@@ -1,7 +1,7 @@
 /* ST-side Haven writes, apart from persistence.ts's because the ST isn't a member. Denial is caught, warned, and toasted. */
 import { doc, runTransaction, serverTimestamp, FirestoreError } from 'firebase/firestore';
 import { db } from '../firebase';
-import { activeCoterie } from './persistence';
+import { activeCoterie, strandsHavenContents, HAVEN_CONTAINER_HOLDS_ITEMS } from './persistence';
 import { showToast, forceToast } from './toasts';
 import { pickVerb } from '../data/gifts';
 import { HAVEN_ID } from '../data/itemTags';
@@ -21,18 +21,23 @@ function onDenied(err: unknown): void {
   }
 }
 
-async function withCoterieHaven(mutate: (haven: Item[]) => Item[]): Promise<boolean> {
+/* A null from mutate skips the write */
+async function withCoterieHaven(mutate: (haven: Item[]) => Item[] | null): Promise<boolean> {
   const coterieId = activeCoterie.value;
   if (!coterieId) return false;
   const ref = doc(db, 'coteries', coterieId);
   try {
+    let wrote = false;
     await runTransaction(db, async (txn) => {
+      wrote = false;
       const snap = await txn.get(ref);
       if (!snap.exists()) throw new Error('Coterie not found');
-      const haven: Item[] = snap.data().havenItems ?? [];
-      txn.update(ref, { havenItems: mutate(haven), updatedAt: serverTimestamp() });
+      const next = mutate(snap.data().havenItems ?? []);
+      if (!next) return;
+      wrote = true;
+      txn.update(ref, { havenItems: next, updatedAt: serverTimestamp() });
     });
-    return true;
+    return wrote;
   } catch (err) {
     /* Only permission-denied gets the "rules pending" treatment; anything else is a real bug. */
     if (err instanceof FirestoreError && err.code === 'permission-denied') {
@@ -49,8 +54,14 @@ export function stAddHavenItem(item: Item): Promise<boolean> {
   return withCoterieHaven(haven => [...haven, { ...item, containerId: HAVEN_ID, equipped: false }]);
 }
 
-export function stUpdateHavenItem(id: string, patch: Partial<Omit<Item, 'id'>>): Promise<boolean> {
-  return withCoterieHaven(haven => haven.map(i => (i.id === id ? { ...i, ...patch } : i)));
+export async function stUpdateHavenItem(id: string, patch: Partial<Omit<Item, 'id'>>): Promise<boolean> {
+  let refused = false;
+  const wrote = await withCoterieHaven(haven => {
+    refused = strandsHavenContents(haven, id, patch);
+    return refused ? null : haven.map(i => (i.id === id ? { ...i, ...patch } : i));
+  });
+  if (refused) forceToast(HAVEN_CONTAINER_HOLDS_ITEMS, 'warning');
+  return wrote;
 }
 
 /* Children spill up to its container (mirrors the member-side removeHavenItem) */

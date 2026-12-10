@@ -49,8 +49,8 @@ function PcRow({ row, current }: { row: PcRowT; current: boolean }) {
 }
 
 /* Every row of an opponent carries the shared controls, so any row edits the whole opponent */
-function NpcRow({ row, current, dragging, pcCount, onGripDown, apply }: {
-  row: NpcRowT; current: boolean; dragging: boolean; pcCount: number; onGripDown: (e: PointerEvent, turnId: string) => void;
+function NpcRow({ row, current, dragging, onGripDown, apply }: {
+  row: NpcRowT; current: boolean; dragging: boolean; onGripDown: (e: PointerEvent, turnId: string) => void;
   apply: (next: InitiativeState) => void;
 }) {
   const confirmDel = useSignal(false);
@@ -72,9 +72,9 @@ function NpcRow({ row, current, dragging, pcCount, onGripDown, apply }: {
       />
       {row.badge && <span class="vamp-st-init__seq" aria-hidden="true">{row.badge}</span>}
       <span class="vamp-st-init__tpr" title="Turns Per Round: how many turns this opponent gets">
-        <button class="vamp-st-init__step" aria-label="Fewer turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr - 1, pcCount))}>−</button>
+        <button class="vamp-st-init__step" aria-label="Fewer turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr - 1))}>−</button>
         <span class="vamp-st-init__tpr-badge">TPR {row.tpr}</span>
-        <button class="vamp-st-init__step" aria-label="More turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr + 1, pcCount))}>+</button>
+        <button class="vamp-st-init__step" aria-label="More turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr + 1))}>+</button>
       </span>
       <button
         class={`vamp-st-btn vamp-st-btn--del ${confirmDel.value ? 'is-danger' : ''}`}
@@ -86,13 +86,13 @@ function NpcRow({ row, current, dragging, pcCount, onGripDown, apply }: {
   );
 }
 
-function AddForm({ pcCount, apply }: { pcCount: number; apply: (next: InitiativeState) => void }) {
+function AddForm({ apply }: { apply: (next: InitiativeState) => void }) {
   const name = useSignal('');
   const tpr = useSignal('1');
 
   function commit() {
     if (!name.value.trim()) return;
-    apply(addOpponent(stState.value.initiative, name.value, Math.trunc(Number(tpr.value)) || 1, pcCount));
+    apply(addOpponent(stState.value.initiative, name.value, Math.trunc(Number(tpr.value)) || 1));
     name.value = '';
     tpr.value = '1';
   }
@@ -203,7 +203,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
           if (showLineAt(i)) nodes.push(<div key={`line:${i}`} class="vamp-st-init__dropline" aria-hidden="true" />);
           nodes.push(r.kind === 'pc'
             ? <PcRow key={r.key} row={r} current={i === turn} />
-            : <NpcRow key={r.key} row={r} current={i === turn} dragging={dragging === r.turnId} pcCount={pcs.length} onGripDown={onGripDown} apply={apply} />);
+            : <NpcRow key={r.key} row={r} current={i === turn} dragging={dragging === r.turnId} onGripDown={onGripDown} apply={apply} />);
           if (i === count - 1 && showLineAt(count)) nodes.push(<div key="line:tail" class="vamp-st-init__dropline" aria-hidden="true" />);
           return nodes;
         }) : (
@@ -211,7 +211,7 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
         )}
       </div>
 
-      <AddForm pcCount={pcs.length} apply={apply} />
+      <AddForm apply={apply} />
     </div>
   );
 }

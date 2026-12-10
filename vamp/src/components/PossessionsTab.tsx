@@ -98,19 +98,21 @@ function commitTag(store: ItemStore, item: Item, ref: TagRef) {
   editDirty.value = true;
 }
 
+/* Anything holding an item must stay a container, so its last Container tag can't come off */
+function containerTagLocked(store: ItemStore, item: Item, index: number): boolean {
+  if (item.tags[index]?.base !== CONTAINER_TAG) return false;
+  if (item.tags.some((t, i) => i !== index && t.base === CONTAINER_TAG)) return false;
+  const pool = store === CHAR_STORE ? character.value.items : coterieState.value.havenItems;
+  return pool.some(i => i.containerId === item.id);
+}
+
 function removeTagAt(store: ItemStore, item: Item, index: number) {
+  if (containerTagLocked(store, item, index)) return;
   const tags = item.tags.filter((_, i) => i !== index);
   const uncontainer = item.tags[index]?.base === CONTAINER_TAG && !tags.some(t => t.base === CONTAINER_TAG);
   if (!uncontainer) store.update(item.id, { tags });
   else if (store === CHAR_STORE) { store.update(item.id, { tags }); setItemContainer(item.id, false); }
-  else {
-    /* Haven patches one item per write, so each child spills up a level in its own write;
-       otherwise its containerId points at a non-container and it drops off every list. */
-    for (const child of coterieState.value.havenItems) {
-      if (child.containerId === item.id) store.update(child.id, { containerId: item.containerId ?? HAVEN_ID });
-    }
-    store.update(item.id, { tags, isContainer: false });
-  }
+  else store.update(item.id, { tags, isContainer: false });
   editDirty.value = true;
 }
 
@@ -399,7 +401,8 @@ export function ItemEditor({ item, catalog, store }: { item: Item; catalog: Map<
       <div class="vamp-poss-edit__tags">
         {chips.map((t) => {
           const idx = item.tags.indexOf(t);
-          return <TagChip key={tagKey(t, idx)} refTag={t} catalog={catalog} onRemove={() => removeTagAt(store, item, idx)} />;
+          const locked = containerTagLocked(store, item, idx);
+          return <TagChip key={tagKey(t, idx)} refTag={t} catalog={catalog} onRemove={locked ? undefined : () => removeTagAt(store, item, idx)} />;
         })}
         {item.tags.length === 0 && <span class="vamp-poss-edit__notags">No tags yet. Tags are the mechanics of the item.</span>}
         <button class="vamp-poss-edit__tagbtn" onClick={() => { adding.value = !adding.value; }}>{adding.value ? 'Done Tagging' : '+ Tag'}</button>

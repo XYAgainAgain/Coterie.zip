@@ -271,7 +271,7 @@ export class DiceRenderer {
   }
 
   /* Without this the first roll stalls mid-tumble on an on-demand pipeline build */
-  warmDiePipelines(): void {
+  async warmDiePipelines(): Promise<void> {
     /* Pre-roll only: the opacity dance below clobbers live dice mid-fade */
     if (!this.dieMaterials || this.disposed || this.cubes.length > 0) return;
     const die = new THREE.Mesh(this.dieGeometry, [...this.dieMaterials]);
@@ -280,6 +280,12 @@ export class DiceRenderer {
     /* Sub-pixel and fully transparent: survives frustum culling, draws nothing visible */
     die.scale.setScalar(0.001);
     die.position.set(0, 0.5, 0);
+    try {
+      await this.renderer.compileAsync(die, this.camera, this.scene);
+    } catch (err) {
+      console.warn('[Dice] Async pipeline warm failed; warming on the render instead', err);
+    }
+    if (this.disposed || this.cubes.length > 0) return;
     this.scene.add(die);
     this.setDiceOpacity(0);
     this.requestShadowUpdate();

@@ -108,7 +108,6 @@ export function adjustCoterieStat(stat: CoterieStatName, delta: number) {
     stats: { ...coterieState.value.stats, [stat]: next },
   };
   markCoterieDirty('stats');
-  console.log('[CoterieSync] adjustCoterieStat', stat, '->', coterieState.value.stats[stat], 'dirty=', [...coterieDirtyFields.value]);
 }
 
 export const masqueradeClock = signal<Clock>({

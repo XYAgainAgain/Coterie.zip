@@ -25,12 +25,16 @@ export const rulesPulse = signal(0);
 
 /* Split view lives in localStorage, never the character doc: a ratio drag through autosave would spray Firestore writes */
 
-function readLS(key: string): string | null {
+export function readLS(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
-function writeLS(key: string, value: string): void {
+export function writeLS(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* storage blocked */ }
+}
+
+export function removeLS(key: string): void {
+  try { localStorage.removeItem(key); } catch { /* storage blocked */ }
 }
 
 function isContentTab(v: unknown): v is ContentTab {

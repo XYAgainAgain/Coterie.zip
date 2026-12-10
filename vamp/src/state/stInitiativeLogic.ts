@@ -7,6 +7,9 @@ export interface OpponentEntry {
   color: number;
 }
 
+/* Clamps below every PC, so a PC who joins later still lands above the bottom opponents */
+export const BOTTOM_SLOT = 1000;
+
 /* `slot` = PC rows above it; array order breaks same-slot ties and fixes each entry's T-number */
 export interface TurnEntry {
   id: string;
@@ -143,10 +146,10 @@ export function mergeLadder(pcs: PcLadderInput[], state: InitiativeState): Ladde
   return rows;
 }
 
-export function addOpponent(state: InitiativeState, name: string, tpr: number, pcCount: number): InitiativeState {
+export function addOpponent(state: InitiativeState, name: string, tpr: number): InitiativeState {
   const id = crypto.randomUUID();
   const count = Math.max(1, Math.trunc(tpr) || 1);
-  const slot = Math.max(0, Math.trunc(pcCount) || 0);
+  const slot = BOTTOM_SLOT;
   const opponent: OpponentEntry = { id, name: name.trim(), color: nextColorIndex(state.opponents) };
   const turns: TurnEntry[] = Array.from({ length: count }, () => ({ id: crypto.randomUUID(), opponentId: id, slot }));
   return { ...state, opponents: [...state.opponents, opponent], turns: [...state.turns, ...turns] };
@@ -157,7 +160,7 @@ export function renameOpponent(state: InitiativeState, id: string, name: string)
 }
 
 /* Surviving turns keep slot and order; growth appends at the bottom, shrink drops the highest T-numbers */
-export function setOpponentTpr(state: InitiativeState, id: string, tpr: number, pcCount: number): InitiativeState {
+export function setOpponentTpr(state: InitiativeState, id: string, tpr: number): InitiativeState {
   const count = Math.max(1, Math.trunc(tpr) || 1);
   const mine = state.turns.filter(t => t.opponentId === id);
   if (!mine.length || mine.length === count) return state;
@@ -165,8 +168,7 @@ export function setOpponentTpr(state: InitiativeState, id: string, tpr: number, 
     const keep = new Set(mine.slice(0, count).map(t => t.id));
     return { ...state, turns: state.turns.filter(t => t.opponentId !== id || keep.has(t.id)) };
   }
-  const slot = Math.max(0, Math.trunc(pcCount) || 0);
-  const added: TurnEntry[] = Array.from({ length: count - mine.length }, () => ({ id: crypto.randomUUID(), opponentId: id, slot }));
+  const added: TurnEntry[] = Array.from({ length: count - mine.length }, () => ({ id: crypto.randomUUID(), opponentId: id, slot: BOTTOM_SLOT }));
   return { ...state, turns: [...state.turns, ...added] };
 }
 
@@ -176,7 +178,7 @@ export function removeOpponent(state: InitiativeState, id: string): InitiativeSt
   return { ...state, opponents, turns: state.turns.filter(t => t.opponentId !== id) };
 }
 
-/* Rebuilds every entry's slot and array order from the merged result, so the moved entry lands exactly where dropped */
+/* Only the moved entry gets a new slot; the rest keep theirs, since a slot clamped by a missing PC must survive its return */
 export function setTurnPosition(state: InitiativeState, pcs: PcLadderInput[], turnId: string, insertIndex: number): InitiativeState {
   const merged = mergeLadder(pcs, state);
   const draggedIdx = merged.findIndex(r => r.kind === 'npc' && r.turnId === turnId);
@@ -192,7 +194,8 @@ export function setTurnPosition(state: InitiativeState, pcs: PcLadderInput[], tu
   for (const row of without) {
     if (row.kind === 'pc') { pcsBefore++; continue; }
     const t = byId.get(row.turnId);
-    if (t) turns.push({ ...t, slot: pcsBefore });
+    if (!t) continue;
+    turns.push(t.id === turnId ? { ...t, slot: pcsBefore >= pcs.length ? BOTTOM_SLOT : pcsBefore } : t);
   }
   return { ...state, turns };
 }
@@ -245,7 +248,7 @@ function ensureTurns(opponents: OpponentEntry[], turns: TurnEntry[]): TurnEntry[
   const have = new Set(turns.map(t => t.opponentId));
   const patched = [...turns];
   for (const o of opponents) {
-    if (!have.has(o.id)) patched.push({ id: crypto.randomUUID(), opponentId: o.id, slot: 0 });
+    if (!have.has(o.id)) patched.push({ id: crypto.randomUUID(), opponentId: o.id, slot: BOTTOM_SLOT });
   }
   return patched;
 }

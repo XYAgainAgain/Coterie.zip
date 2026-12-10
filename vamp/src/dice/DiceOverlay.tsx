@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from 'preact/hooks';
-import { diceEngine } from './diceState';
+import { diceEngine, diceEngineLoading } from './diceState';
 import { performRawRoll } from './rollMove';
 
 interface ButtonPos { x: number; y: number }
@@ -30,6 +30,7 @@ export function DiceOverlay() {
     canvas.height = window.innerHeight;
 
     async function init() {
+      diceEngineLoading.value = true;
       const { DiceEngine } = await import('./DiceEngine');
       if (disposed) return;
 
@@ -41,6 +42,7 @@ export function DiceOverlay() {
       if (disposed) { engine.dispose(); return; }
 
       diceEngine.value = engine;
+      diceEngineLoading.value = false;
       engine.setSpinnerAnchorX(headerAnchorX());
       setBtnPos(engine.getSpinnerScreenPosition());
       /* Sinistre swapping in changes the wordmark width */
@@ -62,7 +64,9 @@ export function DiceOverlay() {
       setBtnPos(diceEngine.value.getSpinnerScreenPosition());
     }
 
-    init();
+    init()
+      .catch(err => console.error('[Dice] Engine failed to start; rolls skip the 3D dice', err))
+      .finally(() => { if (!disposed && !diceEngine.value) diceEngineLoading.value = false; });
     window.addEventListener('resize', onResize);
 
     return () => {
@@ -71,6 +75,7 @@ export function DiceOverlay() {
       window.removeEventListener('resize', onResize);
       diceEngine.value?.dispose();
       diceEngine.value = null;
+      diceEngineLoading.value = false;
     };
   }, []);
 

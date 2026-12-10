@@ -16,6 +16,7 @@ declare module 'three/webgpu' {
     };
     init(): Promise<void>;
     render(scene: import('three').Scene, camera: import('three').Camera): void;
+    compileAsync(object: import('three').Object3D, camera: import('three').Camera, targetScene?: import('three').Scene | null): Promise<void>;
     setPixelRatio(value: number): void;
     setSize(width: number, height: number): void;
     setClearColor(color: number, alpha: number): void;

@@ -3,11 +3,13 @@ import {
   clearForwards, clearDiceMode, clearCheckDiceMode, bloodSurge, bloodSurgeActive, character,
   setHunger, setHumanity, setHarm, resolveRemorse, superficialHealAmount, updateCharacter,
 } from '../state/character';
-import { forceToast, showToast } from '../state/toasts';
+import { forceToast } from '../state/toasts';
 import { netAdvantage, checkAdvantage, bloodSurgesRemaining, hungerPenalty, feedingRoll, banePenalty } from '../state/derived';
 import type { AdvantageState } from '../state/derived';
-import { diceEngine } from './diceState';
-import { recordRoll } from './rollLog';
+import { diceEngine, readyDiceEngine } from './diceState';
+import { deferRollOutcome, flushRollOutcome } from './rollOutcome';
+import { activeCharacterId } from '../state/persistence';
+import { recordRoll, rollContext, type RollContext } from './rollLog';
 import { getRollSpeed, rollMode } from './diceConfig';
 import { rollD6, rollMultipleD6, rollWithAdvantage, rollWithDisadvantage } from './DiceFairness';
 import { classifyRoll, type MoveRollResult, type ResultTier } from './types';
@@ -93,7 +95,8 @@ export function rollMove(statName: StatName, opts: RollOptions = {}): RollBreakd
   };
 
   if (!bare) clearForwards(statName);
-  clearDiceMode();
+  /* A forced roll overrides the armed dice mode for this roll only; no doubled Advantage, nothing spent */
+  if (!forced) clearDiceMode();
   feedingRoll.value = false;
 
   return {
@@ -134,14 +137,12 @@ let rolling = false;
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 async function animateDice(dice: number[]): Promise<void> {
-  const engine = diceEngine.value;
-  if (!engine) return;
-
-  const skipDice = prefersReducedMotion.matches || rollMode.value === 'no3d';
-  if (skipDice) {
-    engine.playRollAudio(dice.length);
+  if (prefersReducedMotion.matches || rollMode.value === 'no3d') {
+    diceEngine.value?.playRollAudio(dice.length);
     return;
   }
+  const engine = await readyDiceEngine();
+  if (!engine) return;
 
   /* The result is already decided and its modifiers spent, so a render failure must not eat the roll */
   try {
@@ -161,6 +162,7 @@ export async function performRoll(statName: StatName, opts: RollOptions = {}): P
   rolling = true;
 
   try {
+    const ctx = rollContext();
     const breakdown = rollMove(statName, opts);
     await animateDice(breakdown.result.dice);
     showRollToast(breakdown);
@@ -175,7 +177,7 @@ export async function performRoll(statName: StatName, opts: RollOptions = {}): P
       baneMod: breakdown.baneMod,
       total: breakdown.result.total,
       tier: breakdown.result.tier,
-    });
+    }, ctx);
     return breakdown;
   } finally {
     rolling = false;
@@ -187,6 +189,7 @@ export async function performRawRoll(count: number): Promise<void> {
   rolling = true;
 
   try {
+    const ctx = rollContext();
     const dice = rollMultipleD6(count);
     const total = dice.reduce((a, b) => a + b, 0);
     await animateDice(dice);
@@ -200,7 +203,7 @@ export async function performRawRoll(count: number): Promise<void> {
       ongoingMod: 0,
       total,
       label: `${count}d6`,
-    });
+    }, ctx);
   } finally {
     rolling = false;
   }
@@ -303,22 +306,29 @@ function rollSingleCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
   return { kept: [die], dropped: [], value: die, advantage };
 }
 
-/* Like rollMove, a check spends the armed dice mode; runs before a surge arms its own Advantage */
+/* Like rollMove, an unforced check spends the armed dice mode; runs before a surge arms its Advantage */
 function rollCheck(forced?: 'advantage' | 'disadvantage'): CheckRoll {
   const check = rollSingleCheck(forced);
-  clearCheckDiceMode();
+  if (!forced) clearCheckDiceMode();
   return check;
 }
 
-/* At 0 Hunger only a 6 is safe (hunger.md); otherwise roll over Hunger. Failure adds 1. */
-function applyHungerResult(value: number): boolean {
-  const hunger = character.value.hunger;
-  const safe = hunger === 0 ? value === 6 : value > hunger;
-  if (!safe) setHunger(hunger + 1);
-  return safe;
+/* At 0 Hunger only a 6 is safe (hunger.md); otherwise roll over Hunger. */
+function hungerSafe(hunger: number, value: number): boolean {
+  return hunger === 0 ? value === 6 : value > hunger;
 }
 
-function logCheck(check: CheckRoll, label: string, tier: ResultTier, outcome: string): void {
+/* The outcome is decided now but lands when the dice settle, and only ever on the sheet that rolled */
+async function animateThenApply(ctx: RollContext, dice: number[], apply: () => void): Promise<void> {
+  deferRollOutcome(() => { if ((activeCharacterId.value ?? '') === ctx.characterId) apply(); });
+  try {
+    await animateDice(dice);
+  } finally {
+    flushRollOutcome();
+  }
+}
+
+function logCheck(ctx: RollContext, check: CheckRoll, label: string, tier: ResultTier, outcome: string): void {
   recordRoll({
     kept: check.kept,
     dropped: check.dropped,
@@ -330,7 +340,7 @@ function logCheck(check: CheckRoll, label: string, tier: ResultTier, outcome: st
     tier,
     label,
     outcome,
-  });
+  }, ctx);
 }
 
 function checkDiceSpans(check: CheckRoll) {
@@ -348,10 +358,13 @@ export async function performHungerCheck(forced?: 'advantage' | 'disadvantage'):
   if (rolling) return null;
   rolling = true;
   try {
+    const ctx = rollContext();
     const check = rollCheck(forced);
-    await animateDice([...check.kept, ...check.dropped]);
     const hungerBefore = character.value.hunger;
-    const safe = applyHungerResult(check.value);
+    const safe = hungerSafe(hungerBefore, check.value);
+    await animateThenApply(ctx, [...check.kept, ...check.dropped], () => {
+      if (!safe) setHunger(character.value.hunger + 1);
+    });
     const colors = safe ? GOOD : BAD;
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
@@ -361,7 +374,7 @@ export async function performHungerCheck(forced?: 'advantage' | 'disadvantage'):
     forceToast(message, 'info', 'Hunger Check', {
       duration: rollToastDuration(), bg: colors.bg, border: colors.border, isRoll: true,
     });
-    logCheck(check, 'Hunger Check', safe ? 'success' : 'failure', safe ? 'Resisted' : '+1 Hunger');
+    logCheck(ctx, check, 'Hunger Check', safe ? 'success' : 'failure', safe ? 'Resisted' : '+1 Hunger');
     return safe;
   } finally {
     rolling = false;
@@ -372,13 +385,17 @@ export async function performRemorseCheck(forced?: 'advantage' | 'disadvantage')
   if (rolling) return null;
   rolling = true;
   try {
+    const ctx = rollContext();
     const check = rollCheck(forced);
-    await animateDice([...check.kept, ...check.dropped]);
     const char = character.value;
     const stains = char.stains;
     const outcome = resolveRemorse(char.humanity, stains, check.value);
     const safe = outcome.safe;
-    setHumanity(outcome.humanity, outcome.stains);
+    /* Applied as deltas, so a Stain or Humanity edit made mid-animation survives */
+    await animateThenApply(ctx, [...check.kept, ...check.dropped], () => {
+      const c = character.value;
+      setHumanity(c.humanity - (char.humanity - outcome.humanity), Math.max(0, c.stains - (stains - outcome.stains)));
+    });
     const colors = safe ? GOOD : BAD;
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
@@ -388,7 +405,7 @@ export async function performRemorseCheck(forced?: 'advantage' | 'disadvantage')
     forceToast(message, 'info', 'Remorse Check', {
       duration: rollToastDuration(), bg: colors.bg, border: colors.border, isRoll: true,
     });
-    logCheck(check, 'Remorse Check', safe ? 'success' : 'failure', safe ? 'Stains cleared' : '−1 Humanity');
+    logCheck(ctx, check, 'Remorse Check', safe ? 'success' : 'failure', safe ? 'Stains cleared' : '−1 Humanity');
     return safe;
   } finally {
     rolling = false;
@@ -403,20 +420,19 @@ export async function performQuickHeal(forced?: 'advantage' | 'disadvantage'): P
   if (rolling) return null;
   rolling = true;
   try {
+    const ctx = rollContext();
     const check = rollCheck(forced);
-    await animateDice([...check.kept, ...check.dropped]);
-    /* Re-read after the animation: Harm edits made while the dice tumble must survive */
-    const now = character.value;
-    if (now.harm.superficial === 0) {
-      showToast('No Superficial Harm left to heal.', 'warning');
-      return null;
-    }
-    const safe = applyHungerResult(check.value);
-    const maxHeal = superficialHealAmount(now.bp);
-    const newSuperficial = Math.max(0, now.harm.superficial - maxHeal);
-    const healed = now.harm.superficial - newSuperficial;
-    setHarm(newSuperficial, now.harm.aggravated);
+    const safe = hungerSafe(char.hunger, check.value);
+    const maxHeal = superficialHealAmount(char.bp);
+    let healed = Math.min(maxHeal, char.harm.superficial);
+    /* Marked used now, so a second tap during the animation can't heal twice */
     updateCharacter({ quickHealUsedThisScene: true });
+    await animateThenApply(ctx, [...check.kept, ...check.dropped], () => {
+      const c = character.value;
+      if (!safe) setHunger(c.hunger + 1);
+      healed = Math.min(maxHeal, c.harm.superficial);
+      setHarm(c.harm.superficial - healed, c.harm.aggravated);
+    });
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
       h('span', { class: 'vamp-roll-toast__outcome' }, `Healed ${healed} (max. ${maxHeal}) Superficial`),
@@ -425,7 +441,7 @@ export async function performQuickHeal(forced?: 'advantage' | 'disadvantage'): P
     forceToast(message, 'info', 'Quick Heal', {
       duration: rollToastDuration(), bg: GOOD.bg, border: GOOD.border, isRoll: true,
     });
-    logCheck(check, 'Quick Heal', 'success', `Healed ${healed}${safe ? '' : ' · +1 Hunger'}`);
+    logCheck(ctx, check, 'Quick Heal', 'success', `Healed ${healed}${safe ? '' : ' · +1 Hunger'}`);
     return safe;
   } finally {
     rolling = false;
@@ -438,12 +454,15 @@ export async function performBloodSurge(forced?: 'advantage' | 'disadvantage'): 
   if (rolling) return null;
   rolling = true;
   try {
+    const ctx = rollContext();
     const check = rollCheck(forced);
-    await animateDice([...check.kept, ...check.dropped]);
-    const safe = applyHungerResult(check.value);
+    const safe = hungerSafe(character.value.hunger, check.value);
     const bp = character.value.bp;
-    bloodSurge(bp);
-    const left = bloodSurgesRemaining.value;
+    const left = bloodSurgesRemaining.value - 1;
+    await animateThenApply(ctx, [...check.kept, ...check.dropped], () => {
+      if (!safe) setHunger(character.value.hunger + 1);
+      bloodSurge(bp);
+    });
     const message = h('span', { class: 'vamp-roll-toast' },
       ...checkDiceSpans(check),
       h('span', { class: 'vamp-roll-toast__outcome' }, `1 Advantage armed + ${bp} banked`),
@@ -453,7 +472,7 @@ export async function performBloodSurge(forced?: 'advantage' | 'disadvantage'): 
     forceToast(message, 'info', 'Blood Surge', {
       duration: rollToastDuration(), bg: GOOD.bg, border: GOOD.border, isRoll: true,
     });
-    logCheck(check, 'Blood Surge', 'success', `Armed (+${bp})${safe ? '' : ' · +1 Hunger'}`);
+    logCheck(ctx, check, 'Blood Surge', 'success', `Armed (+${bp})${safe ? '' : ' · +1 Hunger'}`);
     return safe;
   } finally {
     rolling = false;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 /* Zensical's search worker fed /search.json; ranking, totals, and highlight ranges are its verbatim */
 
@@ -105,58 +105,79 @@ interface Engine {
   search(q: EngineQuery): Promise<WorkerResult>;
 }
 
+const INIT_TIMEOUT_MS = 10_000;
+const REPLY_TIMEOUT_MS = 5_000;
+
 let enginePromise: Promise<Engine> | null = null;
 
 function loadEngine(): Promise<Engine> {
   if (enginePromise) return enginePromise;
-  enginePromise = (async () => {
-    const [pageText, index] = await Promise.all([
-      fetch('/404.html').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }),
-      fetch('/search.json').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
-    ]);
-    const cfgMatch = pageText.match(/<script id="__config"[^>]*>(.*?)<\/script>/s);
-    if (!cfgMatch) throw new Error('No __config in site page');
-    const workerPath = JSON.parse(cfgMatch[1]).search.replace(/^\.\//, '/');
-    const worker = new Worker(workerPath);
+  const load: Promise<Engine> = (async () => {
+    /* One deadline covers the fetches and the worker start; it aborts the fetches until a worker exists */
+    const ctrl = new AbortController();
+    let fail = (err: Error) => ctrl.abort(err);
+    const initTimer = window.setTimeout(() => fail(new Error('Search did not start')), INIT_TIMEOUT_MS);
+    try {
+      const [pageText, index] = await Promise.all([
+        fetch('/404.html', { signal: ctrl.signal }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); }),
+        fetch('/search.json', { signal: ctrl.signal }).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+      ]);
+      const cfgMatch = pageText.match(/<script id="__config"[^>]*>(.*?)<\/script>/s);
+      if (!cfgMatch) throw new Error('No __config in site page');
+      const workerPath = JSON.parse(cfgMatch[1]).search.replace(/^\.\//, '/');
+      const worker = new Worker(workerPath);
 
-    const resolvers: Array<{ res: (r: WorkerResult) => void; rej: (e: Error) => void }> = [];
-    const ready = new Promise<void>((res, rej) => {
-      worker.onerror = e => rej(new Error(`Search worker failed to load: ${e.message || workerPath}`));
-      worker.onmessage = (e: MessageEvent) => {
-        if (e.data.type === 1) res();
-        else if (e.data.type === 3) resolvers.shift()?.res(e.data.data);
+      const resolvers: Array<{ res: (r: WorkerResult) => void; rej: (e: Error) => void; timer: number }> = [];
+      let rejectReady: (e: Error) => void = () => {};
+      const engine: Engine = {
+        items: index.items as IndexItem[],
+        dead: false,
+        /* Worker answers strictly in order, so a FIFO of resolvers correlates replies */
+        search: (q: EngineQuery) => engine.dead
+          ? Promise.reject(new Error('Search worker stopped'))
+          : new Promise<WorkerResult>((res, rej) => {
+            const timer = window.setTimeout(() => kill(new Error('Search worker did not reply')), REPLY_TIMEOUT_MS);
+            resolvers.push({ res, rej, timer });
+            worker.postMessage({ type: 2, data: { input: q.input, filter: QUERY_FILTER, page: q.page } });
+          }),
       };
-    });
-    worker.postMessage({ type: 0, data: { items: index.items, config: index.config } });
-    await ready;
+      /* A lost or late reply breaks FIFO correlation, so the worker is discarded and the next search loads a fresh one */
+      const kill = (err: Error) => {
+        if (engine.dead) return;
+        console.warn('[Search] Worker stopped:', err.message);
+        engine.dead = true;
+        worker.terminate();
+        if (enginePromise === load) enginePromise = null;
+        rejectReady(err);
+        for (const p of resolvers.splice(0)) { clearTimeout(p.timer); p.rej(err); }
+      };
+      fail = kill;
+      worker.onerror = e => kill(new Error(`Search worker error: ${e.message || workerPath}`));
+      worker.onmessageerror = () => kill(new Error('Search worker sent an unreadable message'));
 
-    const engine: Engine = {
-      items: index.items as IndexItem[],
-      dead: false,
-      /* Worker answers strictly in order, so a FIFO of resolvers correlates replies */
-      search: (q: EngineQuery) => engine.dead
-        ? Promise.reject(new Error('Search worker stopped'))
-        : new Promise<WorkerResult>((res, rej) => {
-          resolvers.push({ res, rej });
-          worker.postMessage({ type: 2, data: { input: q.input, filter: QUERY_FILTER, page: q.page } });
-        }),
-    };
-    /* After an error a late reply could land on the wrong query, so the next search loads a fresh worker */
-    worker.onerror = e => {
-      if (engine.dead) return;
-      console.warn('[Search] Worker error:', e.message);
-      engine.dead = true;
-      worker.terminate();
-      enginePromise = null;
-      for (const p of resolvers.splice(0)) p.rej(new Error(e.message || 'Search worker error'));
-    };
-    return engine;
+      const ready = new Promise<void>((res, rej) => {
+        rejectReady = rej;
+        worker.onmessage = (e: MessageEvent) => {
+          if (e.data.type === 1) res();
+          else if (e.data.type === 3) {
+            const p = resolvers.shift();
+            if (p) { clearTimeout(p.timer); p.res(e.data.data); }
+          }
+        };
+      });
+      worker.postMessage({ type: 0, data: { items: index.items, config: index.config } });
+      await ready;
+      return engine;
+    } finally {
+      clearTimeout(initTimer);
+    }
   })().catch(err => {
-    enginePromise = null;
+    if (enginePromise === load) enginePromise = null;
     console.warn('[Search] Engine load failed:', err);
     throw err;
   });
-  return enginePromise;
+  enginePromise = load;
+  return load;
 }
 
 /* Title with entities decoded; ranges index the raw string so they go through the same map */
@@ -184,17 +205,45 @@ function Crumbs({ path, ranges }: { path: string[]; ranges: HighlightRange[] }) 
   return <span class="vamp-search__result-crumbs">{nodes}</span>;
 }
 
-function Excerpt({ html, ranges }: { html: string; ranges: HighlightRange[] }) {
+interface PreparedExcerpt { text: string; ranges: HighlightRange[]; from: number; clippedEnd: boolean }
+
+const isLowSurrogate = (s: string, i: number) => { const c = s.charCodeAt(i); return c >= 0xDC00 && c <= 0xDFFF; };
+
+function prepareExcerpt(html: string, ranges: HighlightRange[]): PreparedExcerpt {
   const { plain, map } = htmlToPlain(html);
-  const plainRanges = ranges.map(r => ({ start: map[r.start], end: map[r.end] }));
+  const plainRanges = ranges.map(r => ({ start: map[Math.min(r.start, html.length)], end: map[Math.min(r.end, html.length)] }));
   const first = plainRanges[0];
-  const from = first ? Math.max(0, first.start - EXCERPT_BEFORE) : 0;
-  const to = first ? Math.min(plain.length, first.end + EXCERPT_AFTER) : Math.min(plain.length, EXCERPT_AFTER);
+  let from = first ? Math.max(0, first.start - EXCERPT_BEFORE) : 0;
+  let to = first ? Math.min(plain.length, first.end + EXCERPT_AFTER) : Math.min(plain.length, EXCERPT_AFTER);
+  if (from > 0 && isLowSurrogate(plain, from)) from--;
+  if (to < plain.length && isLowSurrogate(plain, to)) to++;
+  return { text: plain.slice(from, to), ranges: plainRanges, from, clippedEnd: to < plain.length };
+}
+
+interface PreparedRow { pathRanges: HighlightRange[]; titleRanges: HighlightRange[]; excerpt: PreparedExcerpt }
+
+/* Keyed by the worker's item object, so selection re-renders skip the full-text HTML scan */
+const preparedRows = new WeakMap<WorkerItem, PreparedRow>();
+
+function prepareRow(it: WorkerItem, doc: IndexItem): PreparedRow {
+  let row = preparedRows.get(it);
+  if (!row) {
+    row = {
+      pathRanges: fieldRanges(it, 'path'),
+      titleRanges: fieldRanges(it, 'title'),
+      excerpt: prepareExcerpt(doc.text, fieldRanges(it, 'text')),
+    };
+    preparedRows.set(it, row);
+  }
+  return row;
+}
+
+function Excerpt({ excerpt }: { excerpt: PreparedExcerpt }) {
   return (
     <span class="vamp-search__result-excerpt">
-      {from > 0 && '…'}
-      {markSegments(plain.slice(from, to), plainRanges, from)}
-      {to < plain.length && '…'}
+      {excerpt.from > 0 && '…'}
+      {markSegments(excerpt.text, excerpt.ranges, excerpt.from)}
+      {excerpt.clippedEnd && '…'}
     </span>
   );
 }
@@ -212,47 +261,92 @@ export function SiteSearch() {
   const [failed, setFailed] = useState(false);
   const [result, setResult] = useState<WorkerResult | null>(null);
   const [items, setItems] = useState<WorkerItem[]>([]);
+  /* The query the shown results answer; differs from `query` while a newer search is pending */
+  const [resultFor, setResultFor] = useState('');
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const engineRef = useRef<Engine | null>(null);
-  const queryRef = useRef('');
-  const pageBusy = useRef(false);
-  const resultQuery = useRef('');
+  /* Bumped on every input; a reply applies only when its ID matches the current one */
+  const reqId = useRef(0);
+  /* State, not a ref: a pagination callback must see the ID its own render showed */
+  const [resultId, setResultId] = useState(0);
+  const pendingInput = useRef<string | null>(null);
+  const busy = useRef(false);
+  const scrollToSelected = useRef(false);
   /* State, not a ref: the sentinel remounts with the panel and the observer must follow it */
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null);
+  const listboxId = useId();
+  const optionId = (i: number) => `${listboxId}-opt-${i}`;
 
-  const runQuery = async (input: string, page?: unknown) => {
+  const runQuery = async (input: string, id: number, page?: unknown) => {
     try {
+      if (engineRef.current?.dead) engineRef.current = null;
       const engine = engineRef.current ?? (engineRef.current = await loadEngine());
-      if (queryRef.current !== input) return;
+      if (id !== reqId.current) return;
       const res = await engine.search({ input, page });
-      if (queryRef.current !== input) return;
+      if (id !== reqId.current) return;
       setFailed(false);
-      resultQuery.current = input;
+      setResultId(id);
+      setResultFor(input);
       setResult(res);
       setItems(prev => (res.pagination.prev !== undefined ? [...prev, ...res.items] : res.items));
       if (page === undefined) setSelected(0);
     } catch {
       if (engineRef.current?.dead) engineRef.current = null;
-      setFailed(true);
+      if (id === reqId.current) setFailed(true);
     }
+  };
+
+  /* One worker request at a time; inputs typed meanwhile collapse into the latest */
+  const pump = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      while (pendingInput.current !== null) {
+        const input = pendingInput.current;
+        pendingInput.current = null;
+        await runQuery(input, reqId.current);
+      }
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const loadMore = async (id: number, input: string, page: unknown) => {
+    if (busy.current || id !== reqId.current) return;
+    busy.current = true;
+    try {
+      await runQuery(input, id, page);
+    } finally {
+      busy.current = false;
+    }
+    pump();
   };
 
   const onInput = (value: string) => {
     setQuery(value);
-    queryRef.current = value;
     setOpen(true);
-    if (value.trim()) runQuery(value);
-    else { setResult(null); setItems([]); }
+    reqId.current++;
+    if (value.trim()) {
+      pendingInput.current = value;
+      pump();
+    } else {
+      pendingInput.current = null;
+      setResult(null);
+      setItems([]);
+      setResultFor('');
+    }
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }
+      if (!((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k')) return;
+      const input = inputRef.current;
+      /* Hidden on narrow screens; leave the browser's own shortcut alone there */
+      if (!input || !(typeof input.checkVisibility === 'function' ? input.checkVisibility() : input.offsetParent !== null)) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -261,21 +355,28 @@ export function SiteSearch() {
   useEffect(() => {
     if (!sentinel) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries[0].isIntersecting && result?.pagination.next !== undefined && resultQuery.current === queryRef.current && !pageBusy.current) {
-        pageBusy.current = true;
-        runQuery(queryRef.current, result.pagination.next).finally(() => { pageBusy.current = false; });
+      if (entries[0].isIntersecting && result?.pagination.next !== undefined) {
+        loadMore(resultId, resultFor, result.pagination.next);
       }
     });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [result, sentinel]);
+  }, [result, resultId, resultFor, sentinel]);
+
+  useEffect(() => {
+    if (!scrollToSelected.current) return;
+    scrollToSelected.current = false;
+    document.getElementById(optionId(selected))?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
 
   const showPanel = open && query.trim().length > 0;
   const engine = engineRef.current;
+  const stale = resultFor !== query;
+  const showList = !failed && !!result && !!engine && items.length > 0;
 
   const go = (location: string) => {
     /* New tab is load-bearing: without a target, preact-router swallows these root-relative links */
-    window.open(resultHref(location, queryRef.current), '_blank', 'noopener');
+    window.open(resultHref(location, resultFor), '_blank', 'noopener');
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -284,11 +385,13 @@ export function SiteSearch() {
       inputRef.current?.blur();
     } else if (e.key === 'ArrowDown' && items.length > 0) {
       e.preventDefault();
+      scrollToSelected.current = true;
       setSelected(s => (s + 1) % items.length);
     } else if (e.key === 'ArrowUp' && items.length > 0) {
       e.preventDefault();
+      scrollToSelected.current = true;
       setSelected(s => (s - 1 + items.length) % items.length);
-    } else if (e.key === 'Enter' && items[selected] && engine) {
+    } else if (e.key === 'Enter' && !stale && items[selected] && engine) {
       go(engine.items[items[selected].id].location);
     }
   };
@@ -310,9 +413,11 @@ export function SiteSearch() {
         /* Preact's ARIA typings only allow combobox on a search input that has `list`; undefined renders nothing */
         list={undefined}
         aria-expanded={showPanel}
+        aria-controls={showPanel ? listboxId : undefined}
+        aria-activedescendant={showPanel && showList && items[selected] ? optionId(selected) : undefined}
         aria-autocomplete="list"
         value={query}
-        onFocus={() => { setOpen(true); if (!engineRef.current) loadEngine().then(e => { engineRef.current = e; if (queryRef.current.trim()) runQuery(queryRef.current); }).catch(() => setFailed(true)); }}
+        onFocus={() => { setOpen(true); if (!engineRef.current || engineRef.current.dead) loadEngine().then(e => { engineRef.current = e; }).catch(() => {}); }}
         onBlur={() => setOpen(false)}
         onInput={e => onInput((e.target as HTMLInputElement).value)}
         onKeyDown={onKeyDown}
@@ -321,32 +426,35 @@ export function SiteSearch() {
       {showPanel && (
         /* Result mousedown would blur the input and close the panel before click lands;
            bare-panel mousedown stays default so the scrollbar remains draggable */
-        <div class="vamp-search__panel" role="listbox" onMouseDown={e => { if ((e.target as HTMLElement).closest('.vamp-search__result')) e.preventDefault(); }}>
+        <div id={listboxId} class="vamp-search__panel" role="listbox" onMouseDown={e => { if ((e.target as HTMLElement).closest('.vamp-search__result')) e.preventDefault(); }}>
           {failed ? (
             <div class="vamp-search__empty">Search unavailable</div>
           ) : !result || !engine ? (
             <div class="vamp-search__empty">Searching…</div>
           ) : items.length === 0 ? (
-            <div class="vamp-search__empty">No matching documents</div>
+            <div class="vamp-search__empty">{stale ? 'Searching…' : 'No matching documents'}</div>
           ) : (
             <>
               <div class="vamp-search__count">{result.pagination.total} result{result.pagination.total === 1 ? '' : 's'}</div>
               {items.map((it, i) => {
                 const doc = engine.items[it.id];
+                const row = prepareRow(it, doc);
                 return (
                   <a
                     key={`${it.id}-${i}`}
+                    id={optionId(i)}
                     class={`vamp-search__result ${i === selected ? 'vamp-search__result--selected' : ''}`}
-                    href={resultHref(doc.location, query)}
+                    href={resultHref(doc.location, resultFor)}
                     target="_blank"
                     rel="noopener"
                     role="option"
                     aria-selected={i === selected}
+                    aria-disabled={stale || undefined}
                     onMouseEnter={() => setSelected(i)}
                   >
-                    <Crumbs path={doc.path} ranges={fieldRanges(it, 'path')} />
-                    <span class="vamp-search__result-title">{plainTitle(doc.title, fieldRanges(it, 'title'))}</span>
-                    <Excerpt html={doc.text} ranges={fieldRanges(it, 'text')} />
+                    <Crumbs path={doc.path} ranges={row.pathRanges} />
+                    <span class="vamp-search__result-title">{plainTitle(doc.title, row.titleRanges)}</span>
+                    <Excerpt excerpt={row.excerpt} />
                   </a>
                 );
               })}

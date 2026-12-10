@@ -508,16 +508,17 @@ export const checkAdvantage = computed<AdvantageState>(() => {
   return 'flat';
 });
 
-/* Stat-gated modifiers only reach those stats' rolls, so they count as conditional, not universal */
+/* Stat-gated modifiers count as conditional. "Applies to" text can't be matched to a roll, so those
+   apply everywhere, as in rollMove. */
 export const universalForwardTotal = computed(() =>
   character.value.modifiers
-    .filter(m => m.type === 'forward' && !m.target && !m.stats)
+    .filter(m => m.type === 'forward' && !m.stats)
     .reduce((sum, m) => sum + m.value, 0)
 );
 
 export const universalOngoingTotal = computed(() =>
   character.value.modifiers
-    .filter(m => m.type === 'ongoing' && !m.target && !m.stats)
+    .filter(m => m.type === 'ongoing' && !m.stats)
     .reduce((sum, m) => sum + m.value, 0)
 );
 
@@ -536,7 +537,7 @@ export const conditionalTotals = computed<ConditionalTotal[]>(() => {
   const targetMap = new Map<string, number>();
   for (const m of mods) {
     if (m.type !== 'forward' && m.type !== 'ongoing') continue;
-    for (const key of m.target ? [m.target] : m.stats ?? []) {
+    for (const key of m.stats ?? []) {
       targetMap.set(key, (targetMap.get(key) ?? 0) + m.value);
     }
   }

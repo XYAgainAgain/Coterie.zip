@@ -3,11 +3,14 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { signal, effect } from '@preact/signals';
+import { readLS, writeLS } from '../state/panel';
 
 export const MIN_WIDTH = 280;
 const DEFAULT_WIDTH = 320;
 
-export const rightColumnWidth = signal(DEFAULT_WIDTH);
+const WIDTH_KEY = 'vamp-right-col-w';
+const storedWidth = parseFloat(readLS(WIDTH_KEY) ?? '');
+export const rightColumnWidth = signal(Number.isFinite(storedWidth) ? storedWidth : DEFAULT_WIDTH);
 export const rightColumnMinimized = signal(false);
 
 effect(() => {
@@ -44,12 +47,13 @@ export function RightColumn({ children, class: extraClass }: { children: Compone
   const minimized = rightColumnMinimized.value;
   const width = minimized ? 32 : rightColumnWidth.value;
 
-  /* The drag clamp only runs mid-drag, so a shrinking window must re-clamp too */
+  /* The drag clamp only runs mid-drag, so a stored width and a shrinking window re-clamp here */
   useEffect(() => {
     function clamp() {
       const max = Math.max(MIN_WIDTH, rightColumnMaxWidth());
-      if (rightColumnWidth.value > max) rightColumnWidth.value = max;
+      rightColumnWidth.value = Math.min(max, Math.max(MIN_WIDTH, rightColumnWidth.value));
     }
+    clamp();
     window.addEventListener('resize', clamp);
     return () => window.removeEventListener('resize', clamp);
   }, []);
@@ -76,7 +80,9 @@ export function RightColumn({ children, class: extraClass }: { children: Compone
       rightColumnWidth.value = Math.min(maxWidth, Math.max(MIN_WIDTH, startWidth + delta));
     }
 
+    /* Saved here, not from an effect, so the tour's temporary widths never persist */
     function onPointerUp() {
+      if (rightColumnWidth.value !== startWidth) writeLS(WIDTH_KEY, String(Math.round(rightColumnWidth.value)));
       col?.classList.remove('vamp-right-col--dragging');
       handle.removeEventListener('pointermove', onPointerMove);
       handle.removeEventListener('pointerup', onPointerUp);
