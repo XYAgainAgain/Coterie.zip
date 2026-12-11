@@ -8,20 +8,25 @@ service cloud.firestore {
     }
 
     match /characters/{charId} {
-      allow read: if request.auth != null && (
-        resource.data.ownerId == request.auth.uid ||
-        resource.data.public == true ||
-        // stConsent.uid is the per-character opt-in; the live storytellerUid get() revokes access on kick or step-down before consent clears
-        (emailVerified()
-          && resource.data.get('stConsent', null) != null
-          && resource.data.stConsent.uid == request.auth.uid
-          && resource.data.get('coterieId', null) != null
-          && exists(/databases/$(database)/documents/coteries/$(resource.data.coterieId))
-          && get(/databases/$(database)/documents/coteries/$(resource.data.coterieId)).data.get('storytellerUid', null) == request.auth.uid)
-      );
+      function canReadCharacter() {
+        return resource.data.ownerId == request.auth.uid
+          || resource.data.public == true
+          // stConsent.uid is the dashboard opt-in, and grants read only to non-public sheets; the live storytellerUid get() revokes access on kick or step-down before consent clears
+          || (emailVerified()
+            && resource.data.get('stConsent', null) != null
+            && resource.data.stConsent.uid == request.auth.uid
+            && resource.data.get('coterieId', null) != null
+            && exists(/databases/$(database)/documents/coteries/$(resource.data.coterieId))
+            && get(/databases/$(database)/documents/coteries/$(resource.data.coterieId)).data.get('storytellerUid', null) == request.auth.uid);
+      }
+
+      // A missing doc reads as missing, not denied, so clients can tell a deletion from a refusal
+      allow get: if request.auth != null && (resource == null || canReadCharacter());
+      allow list: if request.auth != null && canReadCharacter();
+      // Only a real create sends createdAt, so an old client's merge save can't recreate a deleted sheet
       allow create: if request.auth != null
         && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.keys().hasAll(['name', 'ownerId', 'schemaVersion']);
+        && request.resource.data.keys().hasAll(['name', 'ownerId', 'schemaVersion', 'createdAt']);
       allow update: if request.auth != null
         && resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerId == request.auth.uid;
@@ -33,11 +38,14 @@ service cloud.firestore {
         // resource == null admits reads/deletes of a missing doc, which Firestore otherwise denies, aborting first-time migration
         allow read, delete: if request.auth != null
           && (resource == null || resource.data.ownerId == request.auth.uid);
+        // A queued write can't resurrect a deleted sheet's notes
         allow create: if request.auth != null
-          && request.resource.data.ownerId == request.auth.uid;
+          && request.resource.data.ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/characters/$(charId));
         allow update: if request.auth != null
           && resource.data.ownerId == request.auth.uid
-          && request.resource.data.ownerId == request.auth.uid;
+          && request.resource.data.ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/characters/$(charId));
       }
     }
 

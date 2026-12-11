@@ -36,6 +36,41 @@ export interface StRosterEntry {
   debts: Debt[];
 }
 
+type MemberIdentity = Pick<StRosterEntry, 'characterId' | 'slug' | 'name' | 'pronouns' | 'portraitUrl' | 'playbook' | 'ageBracket'>;
+
+/* Joins identity from the live member summaries at render, so a rename or new portrait shows without resubscribing.
+   Drops entries for anyone no longer a member, since the old roster stays published until the new listener answers. */
+export function withLiveIdentity(roster: StRosterEntry[], members: readonly MemberIdentity[]): StRosterEntry[] {
+  const byId = new Map(members.map(m => [m.characterId, m] as const));
+  const out: StRosterEntry[] = [];
+  for (const e of roster) {
+    const m = byId.get(e.characterId);
+    if (!m) continue;
+    out.push({
+      ...e,
+      slug: m.slug, name: m.name || 'Unnamed', pronouns: m.pronouns,
+      portraitUrl: m.portraitUrl ?? null, playbook: m.playbook, ageBracket: m.ageBracket,
+    });
+  }
+  return out;
+}
+
+/* Keeps each structurally unchanged entry's object, and returns `prev` itself when nothing changed */
+export function reuseRoster(prev: StRosterEntry[], next: StRosterEntry[]): StRosterEntry[] {
+  const byId = new Map(prev.map(e => [e.characterId, e] as const));
+  let same = prev.length === next.length;
+  const out = next.map((e, i) => {
+    const old = byId.get(e.characterId);
+    if (old && JSON.stringify(old) === JSON.stringify(e)) {
+      if (prev[i] !== old) same = false;
+      return old;
+    }
+    same = false;
+    return e;
+  });
+  return same ? prev : out;
+}
+
 export function isStorytellerOf(storytellerUid: string | null | undefined, uid: string | null | undefined): boolean {
   return !!uid && !!storytellerUid && storytellerUid === uid;
 }

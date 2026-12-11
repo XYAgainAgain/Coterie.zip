@@ -1,11 +1,12 @@
 import { useSignal } from '@preact/signals';
-import { useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { stState, setStInitiative } from '../../../state/stState';
 import { coterieState } from '../../../state/coterie';
-import { stSetMemberInitiative } from '../../../state/stHaven';
+import { stSetMemberInitiative, liveTarget, type StWriteTarget } from '../../../state/stHaven';
+import { showToast } from '../../../state/toasts';
 import {
   addOpponent, renameOpponent, setOpponentTpr, removeOpponent, setTurnPosition,
-  nextTurn, prevTurn, mergeLadder, resolveTurn, keepCurrent,
+  nextTurn, prevTurn, mergeLadder, resolveTurn, keepCurrent, clampTpr, MAX_TPR,
   type InitiativeState,
   type PcLadderInput, type LadderRow,
 } from '../../../state/stInitiativeLogic';
@@ -14,17 +15,85 @@ import type { StRosterEntry } from '../../../state/stRosterLogic';
 type PcRowT = Extract<LadderRow, { kind: 'pc' }>;
 type NpcRowT = Extract<LadderRow, { kind: 'npc' }>;
 
+const fmtInit = (n: number | null) => (n == null ? '' : String(n));
+
+/* How long a saved draft waits for the snapshot to match before the live value takes over */
+const SETTLE_MS = 4000;
+/* A save unanswered this long stops holding up the corrections behind it */
+const SAVE_STALL_MS = 8000;
+
+interface PendingInit { value: number | null; written: boolean; timer?: ReturnType<typeof setTimeout> }
+interface QueuedInit { p: PendingInit; target: StWriteTarget | null; characterId: string; name: string }
+
 /* Initiative is table-owned: the ST edits it here and the player's SceneTools edits the same value */
 function PcRow({ row, current }: { row: PcRowT; current: boolean }) {
-  const draft = useSignal(row.initiative == null ? '' : String(row.initiative));
+  const draft = useSignal(fmtInit(row.initiative));
   const editing = useRef(false);
-  if (!editing.current) draft.value = row.initiative == null ? '' : String(row.initiative);
+  const rowRef = useRef(row);
+  rowRef.current = row;
+  /* The newest sent value; it shows until its write resolves and the snapshot matches, or SETTLE_MS passes */
+  const pending = useRef<PendingInit | null>(null);
+  /* One save runs at a time, so a quick correction can't land before the value it corrects; a newer commit replaces the waiting one */
+  const sending = useRef(false);
+  const waiting = useRef<QueuedInit | null>(null);
+
+  const settle = (p: PendingInit) => {
+    if (pending.current !== p) return;
+    clearTimeout(p.timer);
+    pending.current = null;
+    if (!editing.current) draft.value = fmtInit(rowRef.current.initiative);
+  };
+  if (pending.current?.written && row.initiative === pending.current.value) settle(pending.current);
+  if (!editing.current && !pending.current) draft.value = fmtInit(row.initiative);
+  useEffect(() => () => clearTimeout(pending.current?.timer), []);
 
   function commit() {
-    const t = draft.value.trim();
-    const n = t === '' ? null : Math.trunc(Number(t));
-    void stSetMemberInitiative(row.characterId, n !== null && Number.isFinite(n) ? n : null);
+    if (!editing.current) return; // the blur after an Enter commit is a no-op
     editing.current = false;
+    const t = draft.value.trim();
+    const parsed = t === '' ? null : Math.trunc(Number(t));
+    const n = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+    const intended = pending.current ? pending.current.value : row.initiative;
+    if (n === intended) { draft.value = fmtInit(n); return; }
+    if (pending.current) clearTimeout(pending.current.timer);
+    const p: PendingInit = { value: n, written: false };
+    pending.current = p;
+    draft.value = fmtInit(n);
+    waiting.current = { p, target: liveTarget(), characterId: row.characterId, name: row.name };
+    pump();
+  }
+
+  function pump() {
+    const q = waiting.current;
+    if (sending.current || !q) return;
+    waiting.current = null;
+    sending.current = true;
+    const { p, name } = q;
+    const who = name ? `${name}'s` : 'that';
+    let advanced = false;
+    const advance = () => {
+      if (advanced) return;
+      advanced = true;
+      sending.current = false;
+      pump();
+    };
+    const stall = setTimeout(() => {
+      showToast(`Still saving ${who} Initiative. Check your connection.`, 'warning');
+      advance();
+    }, SAVE_STALL_MS);
+    void stSetMemberInitiative(q.characterId, p.value, q.target, () => pending.current === p).then(ok => {
+      clearTimeout(stall);
+      advance();
+      if (pending.current !== p) return;
+      if (!ok) {
+        settle(p);
+        showToast(`Couldn't save ${who} Initiative.`, 'warning');
+        return;
+      }
+      p.written = true;
+      if (rowRef.current.initiative === p.value) settle(p);
+      else p.timer = setTimeout(() => settle(p), SETTLE_MS);
+    });
   }
 
   const edge = row.accent ?? 'var(--v-border-accent)';
@@ -67,14 +136,14 @@ function NpcRow({ row, current, dragging, onGripDown, apply }: {
         onPointerDown={(e) => onGripDown(e, row.turnId)}
       >⠿</span>
       <input
-        class="vamp-input vamp-st-init__name" value={row.baseName} placeholder="Opponent" title={row.name}
+        class="vamp-input vamp-st-init__name" value={row.rawName} placeholder="Opponent" title={row.name}
         onInput={(e) => setStInitiative(renameOpponent(init(), row.opponentId, (e.target as HTMLInputElement).value))}
       />
       {row.badge && <span class="vamp-st-init__seq" aria-hidden="true">{row.badge}</span>}
       <span class="vamp-st-init__tpr" title="Turns Per Round: how many turns this opponent gets">
         <button class="vamp-st-init__step" aria-label="Fewer turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr - 1))}>−</button>
         <span class="vamp-st-init__tpr-badge">TPR {row.tpr}</span>
-        <button class="vamp-st-init__step" aria-label="More turns per round" onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr + 1))}>+</button>
+        <button class="vamp-st-init__step" aria-label="More turns per round" disabled={row.tpr >= MAX_TPR} onClick={() => apply(setOpponentTpr(init(), row.opponentId, row.tpr + 1))}>+</button>
       </span>
       <button
         class={`vamp-st-btn vamp-st-btn--del ${confirmDel.value ? 'is-danger' : ''}`}
@@ -92,7 +161,7 @@ function AddForm({ apply }: { apply: (next: InitiativeState) => void }) {
 
   function commit() {
     if (!name.value.trim()) return;
-    apply(addOpponent(stState.value.initiative, name.value, Math.trunc(Number(tpr.value)) || 1));
+    apply(addOpponent(stState.value.initiative, name.value, clampTpr(Number(tpr.value))));
     name.value = '';
     tpr.value = '1';
   }
@@ -105,7 +174,7 @@ function AddForm({ apply }: { apply: (next: InitiativeState) => void }) {
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
       />
       <input
-        class="vamp-input vamp-st-init__tpr-input" type="number" inputMode="numeric" min={1} value={tpr.value}
+        class="vamp-input vamp-st-init__tpr-input" type="number" inputMode="numeric" min={1} max={MAX_TPR} value={tpr.value}
         aria-label="Turns per round" title="Turns Per Round"
         onInput={(e) => { tpr.value = (e.target as HTMLInputElement).value; }}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
@@ -139,16 +208,19 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
   const turn = resolveTurn(st, count, keys);
   const currentName = count ? (merged[turn].name || 'Unnamed') : '—';
 
-  const apply = (next: InitiativeState) => setStInitiative(keepCurrent(stState.value.initiative, next, pcs));
+  /* Drag handlers outlive the render that created them, so they read the live PC list here */
+  const pcsRef = useRef(pcs);
+  pcsRef.current = pcs;
+  const apply = (next: InitiativeState) => setStInitiative(keepCurrent(stState.value.initiative, next, pcsRef.current));
+  const findTurn = (turnId: string) => mergeLadder(pcsRef.current, stState.value.initiative).findIndex(r => r.kind === 'npc' && r.turnId === turnId);
 
   /* The whole ladder is a drop zone; the insert index comes from row midpoints */
   function onGripDown(e: PointerEvent, turnId: string) {
     const list = listRef.current;
-    if (!list || dragTurnId.value != null) return; // ignore re-entrant grabs mid-drag
+    if (e.button !== 0 || !list || dragTurnId.value != null) return; // primary button only; ignore re-entrant grabs mid-drag
     e.preventDefault();
     dragTurnId.value = turnId;
-    const from = merged.findIndex(r => r.kind === 'npc' && r.turnId === turnId);
-    dropIndex.value = from;
+    dropIndex.value = findTurn(turnId);
 
     const compute = (clientY: number) => {
       const els = Array.from(list.querySelectorAll<HTMLElement>('[data-ladder-row]'));
@@ -168,13 +240,15 @@ export function InitiativeTile({ roster }: { roster: StRosterEntry[] }) {
       dragTurnId.value = null;
       dropIndex.value = -1;
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      compute(ev.clientY);
       const to = dropIndex.value;
       teardown();
+      const from = findTurn(turnId);
       if (to < 0 || from < 0) return;
       /* Insert before the drop target; removing the dragged row shifts a later target down one. */
       const insertIndex = from < to ? to - 1 : to;
-      apply(setTurnPosition(stState.value.initiative, pcs, turnId, insertIndex));
+      apply(setTurnPosition(stState.value.initiative, pcsRef.current, turnId, insertIndex));
     };
     /* pointercancel aborts without committing; teardown still runs so listeners never leak */
     const cancel = () => teardown();

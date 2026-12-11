@@ -35,9 +35,18 @@ export interface PcLadderInput {
   accent?: string | null;
 }
 
+/* `rawName` is the opponent's name as typed, for the edit field; `baseName` is the trimmed display form */
 export type LadderRow =
   | { kind: 'pc'; key: string; characterId: string; name: string; initiative: number | null; portraitUrl: string | null; accent: string | null }
-  | { kind: 'npc'; key: string; turnId: string; opponentId: string; name: string; baseName: string; badge: string; tpr: number; color: string };
+  | { kind: 'npc'; key: string; turnId: string; opponentId: string; name: string; rawName: string; baseName: string; badge: string; tpr: number; color: string };
+
+export const MAX_TPR = 20;
+
+/* 1–MAX_TPR; junk floors to 1 */
+export function clampTpr(tpr: unknown): number {
+  const n = typeof tpr === 'number' && Number.isFinite(tpr) ? Math.trunc(tpr) : 1;
+  return Math.max(1, Math.min(MAX_TPR, n || 1));
+}
 
 export function blankInitiative(): InitiativeState {
   return { opponents: [], turns: [], turn: 0, round: 1 };
@@ -135,7 +144,7 @@ export function mergeLadder(pcs: PcLadderInput[], state: InitiativeState): Ladde
       const display = baseName + (letter ? ` ${letter}` : '') + (turn ? ` (${turn})` : '');
       rows.push({
         kind: 'npc', key: `npc:${t.id}`, turnId: t.id, opponentId: opp.id,
-        name: display, baseName, badge, tpr: total, color: opponentColor(opp.color),
+        name: display, rawName: opp.name, baseName, badge, tpr: total, color: opponentColor(opp.color),
       });
     }
     if (i < sorted.length) {
@@ -148,7 +157,7 @@ export function mergeLadder(pcs: PcLadderInput[], state: InitiativeState): Ladde
 
 export function addOpponent(state: InitiativeState, name: string, tpr: number): InitiativeState {
   const id = crypto.randomUUID();
-  const count = Math.max(1, Math.trunc(tpr) || 1);
+  const count = clampTpr(tpr);
   const slot = BOTTOM_SLOT;
   const opponent: OpponentEntry = { id, name: name.trim(), color: nextColorIndex(state.opponents) };
   const turns: TurnEntry[] = Array.from({ length: count }, () => ({ id: crypto.randomUUID(), opponentId: id, slot }));
@@ -161,7 +170,7 @@ export function renameOpponent(state: InitiativeState, id: string, name: string)
 
 /* Surviving turns keep slot and order; growth appends at the bottom, shrink drops the highest T-numbers */
 export function setOpponentTpr(state: InitiativeState, id: string, tpr: number): InitiativeState {
-  const count = Math.max(1, Math.trunc(tpr) || 1);
+  const count = clampTpr(tpr);
   const mine = state.turns.filter(t => t.opponentId === id);
   if (!mine.length || mine.length === count) return state;
   if (count < mine.length) {
@@ -260,7 +269,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
   const round = Math.max(1, toInt(r.round, 1));
   const current = typeof r.current === 'string' && r.current ? r.current : undefined;
 
-  /* Current shape; drops id-less and orphaned rows */
+  /* Current shape; drops id-less and orphaned rows, and each opponent's turns past MAX_TPR */
   if (Array.isArray(r.opponents)) {
     const opponents: OpponentEntry[] = r.opponents
       .filter(isObj)
@@ -272,6 +281,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
       .filter(o => o.id !== '');
     const validIds = new Set(opponents.map(o => o.id));
     const rawTurns = Array.isArray(r.turns) ? r.turns : [];
+    const perOpp = new Map<string, number>();
     const turns: TurnEntry[] = rawTurns
       .filter(isObj)
       .map(t => ({
@@ -279,7 +289,12 @@ export function coerceInitiative(raw: unknown): InitiativeState {
         opponentId: typeof t.opponentId === 'string' ? t.opponentId : '',
         slot: Math.max(0, toInt(t.slot, 0)),
       }))
-      .filter(t => t.id !== '' && validIds.has(t.opponentId));
+      .filter(t => t.id !== '' && validIds.has(t.opponentId))
+      .filter(t => {
+        const n = (perOpp.get(t.opponentId) ?? 0) + 1;
+        perOpp.set(t.opponentId, n);
+        return n <= MAX_TPR;
+      });
     return withCurrent({ opponents, turns: ensureTurns(opponents, turns), turn, round }, current);
   }
 
@@ -292,7 +307,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
       .forEach((n, i) => {
         const id = typeof n.id === 'string' ? n.id : '';
         if (!id) return;
-        const count = Math.max(1, toInt(n.tpr, 1));
+        const count = clampTpr(n.tpr);
         const slot = Math.max(0, toInt(n.slot, 0));
         opponents.push({ id, name: typeof n.name === 'string' ? n.name : '', color: i });
         for (let k = 0; k < count; k++) turns.push({ id: crypto.randomUUID(), opponentId: id, slot });

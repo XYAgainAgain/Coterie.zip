@@ -6,6 +6,7 @@ import {
   loadCharacterList,
   createCharacter,
   deleteCharacter,
+  OfflineDeleteError,
   activeCharacterId,
   maxCharacters,
   loadMyChronicles,
@@ -67,8 +68,9 @@ export function CharacterList() {
     deleting.value = id;
     try {
       await deleteCharacter(id);
-    } catch {
-      showToast('Failed to delete character.', 'error');
+    } catch (err) {
+      if (err instanceof OfflineDeleteError) showToast(err.message, 'warning');
+      else showToast('Failed to delete character.', 'error');
     } finally {
       deleting.value = null;
     }

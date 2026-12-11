@@ -16,7 +16,7 @@ import {
   DICE_FONTS, DEFAULT_DICE_FONT, DEFAULT_DICE_METALNESS, BASE_DEFAULT_ACCENT,
   type CustomTheme, type ThemeBase, type EyeAnim,
 } from '../themes/customTheme';
-import { activeCharacterId, flushSave, stopCoterieListener } from '../state/persistence';
+import { activeCharacterId, flushSave, stopCoterieListener, stopOwnCharacterWatch } from '../state/persistence';
 import { stDashboardActive, stState, setStTheme, patchStTheme } from '../state/stState';
 import { linkedEmail, sendEmailLink, signOutUser } from '../firebase';
 import { showToast, forceToast } from '../state/toasts';
@@ -602,7 +602,9 @@ function SignOutRow() {
     }
     if (timer.current) clearTimeout(timer.current);
     try {
-      await flushSave();
+      /* An offline save waits for reconnect; the IDB row keeps the edit until a push acks it */
+      await Promise.race([flushSave(), new Promise(r => setTimeout(r, 5000))]);
+      stopOwnCharacterWatch();
       stopCoterieListener();
       await signOutUser();
     } catch { /* reload regardless */ }

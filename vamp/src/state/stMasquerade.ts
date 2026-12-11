@@ -1,7 +1,7 @@
 /* ST-side Masquerade Clock writes; coterie.ts's fill/unfillMasquerade is member-facing. Denial is caught, warned, and toasted. */
 import { doc, runTransaction, serverTimestamp, FirestoreError } from 'firebase/firestore';
 import { db } from '../firebase';
-import { activeCoterie } from './persistence';
+import { liveCoterieId } from './stHaven';
 import { showToast } from './toasts';
 import type { Clock } from './character';
 
@@ -20,7 +20,7 @@ function onDenied(err: unknown): void {
 }
 
 async function nudge(delta: 1 | -1): Promise<boolean> {
-  const coterieId = activeCoterie.value;
+  const coterieId = liveCoterieId();
   if (!coterieId) return false;
   const ref = doc(db, 'coteries', coterieId);
   try {

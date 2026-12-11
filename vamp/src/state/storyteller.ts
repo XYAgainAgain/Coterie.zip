@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 
-/* THE Firestore security boundary for ST sheet access; a dedicated doc field, never the autosaved CharacterState */
+/* The dashboard opt-in, and the rules boundary only for non-public sheets; a dedicated doc field, never the autosaved CharacterState */
 export interface StConsent {
   uid: string;
   approvedAt: number;

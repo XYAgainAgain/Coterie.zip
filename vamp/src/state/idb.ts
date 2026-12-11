@@ -70,7 +70,7 @@ export async function idbPut<T>(store: StoreName, value: T, key?: string): Promi
     key !== undefined
       ? tx.objectStore(store).put(value, key)
       : tx.objectStore(store).put(value);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { resolve(); announce(store, key ?? (value as { id?: string }).id ?? ''); };
     tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
     tx.onerror = () => reject(tx.error);
   });
@@ -81,10 +81,62 @@ export async function idbDelete(store: StoreName, key: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     tx.objectStore(store).delete(key);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { resolve(); announce(store, key); };
     tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/* Read and write in one readwrite transaction, so a write from another tab can't land between them.
+   fn must be synchronous; undefined skips the write. Resolves with the stored value afterward. */
+export async function idbUpdate<T>(store: StoreName, key: string, fn: (current: T | undefined) => T | undefined): Promise<T | undefined> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    const os = tx.objectStore(store);
+    let result: T | undefined;
+    let wrote = false;
+    const req = os.get(key);
+    req.onsuccess = () => {
+      const current = req.result as T | undefined;
+      try {
+        const next = fn(current);
+        result = next ?? current;
+        if (next !== undefined) {
+          wrote = true;
+          os.keyPath === null ? os.put(next, key) : os.put(next);
+        }
+      } catch (err) {
+        tx.abort();
+        reject(err);
+      }
+    };
+    tx.oncomplete = () => { resolve(result); if (wrote) announce(store, key); };
+    tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+let channel: BroadcastChannel | null = null;
+const changeListeners = new Set<(store: StoreName, key: string) => void>();
+
+function announce(store: StoreName, key: string): void {
+  channel?.postMessage({ store, key });
+}
+
+/* Other tabs' committed writes; a tab never hears its own */
+export function onIdbChange(listener: (store: StoreName, key: string) => void): () => void {
+  if (!channel && typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel(DB_NAME);
+    channel.onmessage = (e: MessageEvent<{ store: StoreName; key: string }>) => {
+      for (const l of changeListeners) l(e.data.store, e.data.key);
+    };
+  }
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+    if (changeListeners.size === 0 && channel) { channel.close(); channel = null; }
+  };
 }
 
 export async function idbGetAll<T = unknown>(store: StoreName): Promise<T[]> {

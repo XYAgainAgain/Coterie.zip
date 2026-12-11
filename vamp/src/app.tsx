@@ -6,7 +6,7 @@ import { CharacterViewer } from './pages/CharacterViewer';
 import { CoterieCharacterRoute } from './pages/CoterieCharacterRoute';
 import { StDashboard } from './pages/StDashboard';
 import { AddTilePicker, StRollModeToggle } from './components/st/StCanvas';
-import { stDashboardActive } from './state/stState';
+import { stDashboardActive, stReady } from './state/stState';
 import { EyeToggle } from './components/EyeToggle';
 import { TextRocker } from './components/TextRocker';
 import { EmailLinkPrompt } from './components/EmailLinkPrompt';
@@ -103,8 +103,8 @@ export function App() {
                 href="/vamp/"
                 onClick={(e) => { e.preventDefault(); route('/vamp/'); }}
               >Your Chronicles</a>
-              <StRollModeToggle />
-              <AddTilePicker />
+              {stReady.value && <StRollModeToggle />}
+              {stReady.value && <AddTilePicker />}
             </div>
           )}
           <TextRocker />

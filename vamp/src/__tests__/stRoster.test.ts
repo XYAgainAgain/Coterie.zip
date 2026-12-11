@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isStorytellerOf, consentMatchesSt, partitionByConsent, disciplineName,
-  partitionDebts, rosterDebtGroups,
+  partitionDebts, rosterDebtGroups, reuseRoster, withLiveIdentity,
   type StRosterEntry,
 } from '../state/stRosterLogic';
 import type { Debt } from '../state/character';
@@ -96,5 +96,23 @@ describe('disciplineName (slug -> name with fallback)', () => {
     expect(disciplineName('mystery-power', disciplines)).toBe('mystery-power');
     expect(disciplineName('auspex', null)).toBe('auspex');
     expect(disciplineName('auspex', undefined)).toBe('auspex');
+  });
+});
+
+describe('roster render memo (reuseRoster, withLiveIdentity)', () => {
+  it('returns the previous array when nothing changed, and reuses unchanged entries otherwise', () => {
+    const prev = [entry('a', true), entry('b', false)];
+    expect(reuseRoster(prev, [entry('a', true), entry('b', false)])).toBe(prev);
+    const next = reuseRoster(prev, [entry('a', true), entry('b', true)]);
+    expect(next).not.toBe(prev);
+    expect(next[0]).toBe(prev[0]);
+    expect(next[1]).not.toBe(prev[1]);
+  });
+
+  it('takes identity from the live member summary and drops anyone no longer a member', () => {
+    const roster = [entry('a', true), entry('b', false)];
+    const out = withLiveIdentity(roster, [{ ...entry('a', true), name: '', portraitUrl: 'p.png', playbook: 'Brujah' }]);
+    expect(out).toHaveLength(1);
+    expect([out[0].name, out[0].portraitUrl, out[0].playbook, out[0].consented]).toEqual(['Unnamed', 'p.png', 'Brujah', true]);
   });
 });

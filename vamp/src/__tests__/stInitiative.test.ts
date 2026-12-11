@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   blankInitiative, addOpponent, renameOpponent, setOpponentTpr, removeOpponent,
   setTurnPosition, mergeLadder, nextTurn, prevTurn, coerceInitiative, opponentColor,
-  resolveTurn, keepCurrent, BOTTOM_SLOT,
+  resolveTurn, keepCurrent, BOTTOM_SLOT, MAX_TPR,
   type InitiativeState, type OpponentEntry, type TurnEntry, type PcLadderInput,
 } from '../state/stInitiativeLogic';
 
@@ -96,6 +96,34 @@ describe('add / rename / TPR / remove opponents', () => {
 
   it('floors a bad TPR to 1', () => {
     expect(addOpponent(blankInitiative(), 'x', 0).turns).toHaveLength(1);
+  });
+
+  it('caps TPR at MAX_TPR on add, on change, and in the legacy npcs migration', () => {
+    const s = addOpponent(blankInitiative(), 'Swarm', 500);
+    expect(s.turns).toHaveLength(MAX_TPR);
+    expect(setOpponentTpr(s, s.opponents[0].id, MAX_TPR + 1)).toBe(s);
+    const small = addOpponent(blankInitiative(), 'G', 2);
+    expect(setOpponentTpr(small, small.opponents[0].id, 1e9).turns).toHaveLength(MAX_TPR);
+    expect(coerceInitiative({ npcs: [{ id: 'n', name: 'N', tpr: 999, slot: 0 }] }).turns).toHaveLength(MAX_TPR);
+    const saved = {
+      opponents: [{ id: 'a', name: 'A', color: 0 }, { id: 'b', name: 'B', color: 1 }],
+      turns: [
+        ...Array.from({ length: MAX_TPR + 5 }, (_, i) => ({ id: `a${i}`, opponentId: 'a', slot: 0 })),
+        { id: 'b0', opponentId: 'b', slot: 0 },
+      ],
+    };
+    const out = coerceInitiative(saved);
+    expect(out.turns.filter(t => t.opponentId === 'a').map(t => t.id)).toEqual(saved.turns.slice(0, MAX_TPR).map(t => t.id));
+    expect(out.turns.filter(t => t.opponentId === 'b')).toHaveLength(1);
+  });
+
+  it('keeps the typed name (spaces, empty) in rawName while baseName trims and defaults', () => {
+    const s = addOpponent(blankInitiative(), 'x', 1);
+    const typed = renameOpponent(s, s.opponents[0].id, 'Big ');
+    const row = mergeLadder([], typed)[0] as Extract<ReturnType<typeof mergeLadder>[number], { kind: 'npc' }>;
+    expect([row.rawName, row.baseName]).toEqual(['Big ', 'Big']);
+    const cleared = mergeLadder([], renameOpponent(s, s.opponents[0].id, ''))[0] as typeof row;
+    expect([cleared.rawName, cleared.baseName]).toEqual(['', 'Opponent']);
   });
 
   it('renames the shared opponent (every turn row follows)', () => {

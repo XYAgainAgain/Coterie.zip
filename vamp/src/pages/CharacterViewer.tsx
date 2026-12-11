@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { route } from 'preact-router';
 import { CharacterSheet } from './CharacterSheet';
 import { character } from '../state/character';
-import { loadCharacterForViewing, loadCharacterPublic, activeCharacterId, loadCoterie } from '../state/persistence';
+import { loadCharacterForViewing, loadCharacterPublic, activeCharacterId, loadCoterie, releaseOwnCharacter } from '../state/persistence';
 import { viewingOtherSheet } from '../state/ui';
 
 const viewerLoading = signal(false);
@@ -22,6 +22,7 @@ export function CharacterViewer({ coterieCode, charSlug, charId }: {
     if (!isCoteriePath && !isDirectPath) return;
     /* A slow load landing after navigation away hijacks the shared character signal */
     let cancelled = false;
+    releaseOwnCharacter();
 
     viewerLoading.value = true;
     viewerError.value = null;
@@ -42,6 +43,7 @@ export function CharacterViewer({ coterieCode, charSlug, charId }: {
         }
 
         /* Autosave keys on activeCharacterId: clear it or the viewed state saves into the viewer's own doc */
+        releaseOwnCharacter();
         activeCharacterId.value = null;
         /* The target enters the signal before viewing flips on, so the theme never applies your own palette mid-load */
         character.value = state;

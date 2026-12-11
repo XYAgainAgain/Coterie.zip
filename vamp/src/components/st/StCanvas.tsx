@@ -71,7 +71,7 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
 
   /* An invalid drop snaps back to the anchor */
   function onHeadDown(e: PointerEvent) {
-    if (!interactive || (e.target as HTMLElement).closest('.vamp-st-tile__x, .vamp-st-tile__min')) return;
+    if (e.button !== 0 || !interactive || (e.target as HTMLElement).closest('.vamp-st-tile__x, .vamp-st-tile__min')) return;
     const el = ref.current;
     const grid = el?.offsetParent as HTMLElement | null;
     if (!el || !grid) return;
@@ -141,7 +141,7 @@ function CanvasTile({ tile, cols, stored, roster, resizing, onResizeStart, onRes
 
   /* The rect freezes at grab */
   function onGripDown(e: PointerEvent) {
-    if (!interactive) return;
+    if (e.button !== 0 || !interactive) return;
     e.preventDefault();
     e.stopPropagation();
     const el = ref.current;

@@ -45,7 +45,7 @@ import {
 } from '../state/panel';
 import { showToast } from '../state/toasts';
 import { renderGameMarkdown, resolveSnippetTokens, type SnippetContext } from '../data/transforms';
-import { activeCharacterId, activeCoterie, loadCharacter, flushSave, onLeaveFlush } from '../state/persistence';
+import { activeCharacterId, activeCoterie, loadCharacter, flushSave, onLeaveFlush, watchOwnCharacter, releaseOwnCharacter, ownCharacterReady } from '../state/persistence';
 import { creationMode, creationStep, stepComplete, STEP_ZONE } from '../state/creation';
 import { type TourZone } from '../state/tour';
 import {
@@ -1969,9 +1969,10 @@ export function CharacterSheet({ slug }: { slug?: string }) {
     if (isViewing) return;
     if (!slug || slug === 'new') return;
 
-    if (activeCharacterId.value === slug) {
+    if (activeCharacterId.value === slug && ownCharacterReady(slug)) {
       resumeGuideOnLoad();
-      return flushSaveAfterFields;
+      watchOwnCharacter(slug);
+      return () => { releaseOwnCharacter(); flushSaveAfterFields(); };
     }
 
     loading.value = true;
@@ -1982,7 +1983,7 @@ export function CharacterSheet({ slug }: { slug?: string }) {
       .then(() => { if (!stale) resumeGuideOnLoad(); })
       .catch(err => { if (!stale) loadError.value = err instanceof Error ? err.message : String(err); })
       .finally(() => { if (!stale) loading.value = false; });
-    return () => { stale = true; flushSaveAfterFields(); };
+    return () => { stale = true; releaseOwnCharacter(); flushSaveAfterFields(); };
   }, [slug, isViewing]);
 
   /* Keyed on the URLs, not the slug: the slug changes before the async load lands. */

@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect } from 'preact/hooks';
-import { effect, useSignal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { effect, useComputed, useSignal } from '@preact/signals';
 import { route } from 'preact-router';
 import { auth } from '../firebase';
-import { loadCoterie, stopCoterieListener, readStorytellerGate, subscribeStRoster, activeCoterie } from '../state/persistence';
+import { loadCoterie, coterieLoadGeneration, stopCoterieListener, readStorytellerGate, subscribeStRoster, activeCoterie } from '../state/persistence';
 import { coterieState } from '../state/coterie';
-import { loadStState, flushStState, resetStState, stDashboardActive, stState } from '../state/stState';
+import { loadStState, stLoadGeneration, flushStState, resetStState, stDashboardActive, stLiveCode, stState } from '../state/stState';
 import { theme } from '../state/theme';
 import { cycleTheme } from '../state/themeCycle';
 import { applyCustomTheme, clearCustomTheme } from '../themes/customTheme';
-import { isStorytellerOf, type StRosterEntry } from '../state/stRosterLogic';
+import { isStorytellerOf, reuseRoster, withLiveIdentity, type StRosterEntry } from '../state/stRosterLogic';
 import { showToast } from '../state/toasts';
 import { isTypingContext } from '../utils/isTypingContext';
 import { activeDialog } from '../state/dialog';
@@ -16,39 +16,124 @@ import { settingsOpen, settingsTab } from '../state/settings';
 import { StRosterRail } from '../components/st/StRosterRail';
 import { StCanvas } from '../components/st/StCanvas';
 
-/* Gated on storytellerUid == uid; a non-ST is bounced home */
+const GONE_MSG = 'This Coterie no longer exists.';
+const NOT_ST_MSG = "You're no longer the Storyteller of this Coterie.";
+const RELOAD_MSG = "Lost this Coterie's table. Reload to try again.";
+
+/* Gated on a verified email and storytellerUid == uid; a non-ST is bounced home */
 export function StDashboard({ coterieCode }: { coterieCode?: string }) {
   const resolving = useSignal(true);
   const error = useSignal<string | null>(null);
   const code = useSignal('');
   const roster = useSignal<StRosterEntry[]>([]);
+  /* True only while the shared Coterie context and stState both belong to `code` */
+  const live = useSignal(false);
+  const bounced = useRef(false);
+  /* Bumped in a layout cleanup: Preact defers passive cleanup, so an outgoing load can still route or reload */
+  const epoch = useRef(0);
+  useLayoutEffect(() => () => {
+    epoch.current++;
+    live.value = false;
+    flushStState();
+  }, [coterieCode]);
+
+  function bounce(msg: string) {
+    if (bounced.current) return;
+    bounced.current = true;
+    showToast(msg, 'warning');
+    route('/vamp/', true);
+  }
 
   useEffect(() => {
     if (!coterieCode) return;
-    let cancelled = false;
+    const mine = epoch.current;
+    let torn = false;
+    const isStale = () => torn || epoch.current !== mine;
     const c = coterieCode.trim().toUpperCase();
     resolving.value = true;
     error.value = null;
     roster.value = [];
+    live.value = false;
+    bounced.current = false;
     let stopRoster: (() => void) | null = null;
     let unsubRoster: (() => void) | null = null;
+    let stopWatch: (() => void) | null = null;
+    /* Generations of the loads this mount started */
+    let coterieGen: number | null = null;
+    let stGen: number | null = null;
+    const leave = (msg: string) => { if (!isStale()) bounce(msg); };
+    const fail = (msg: string) => {
+      if (isStale()) return;
+      live.value = false;
+      error.value = msg;
+      resolving.value = false;
+    };
+    const user = auth.currentUser;
+    const uid = user?.uid ?? null;
+
+    /* One re-acquire per mount, shared by a superseded load and a swapped context, so two loaders can't ping-pong */
+    let retryLeft = true;
+
+    /* The gate read comes first, so a deleted Coterie or a lost seat bounces and never spends the retry */
+    async function acquireCoterie(first: boolean, reacquire: boolean): Promise<boolean> {
+      const gate = await readStorytellerGate(c);
+      if (isStale()) return false;
+      if (!gate.exists) {
+        if (first) fail(`No Coterie found with code “${c}”.`); else leave(GONE_MSG);
+        return false;
+      }
+      if (!isStorytellerOf(gate.storytellerUid, uid)) {
+        leave(first ? "You're not the Storyteller of this Coterie." : NOT_ST_MSG);
+        return false;
+      }
+      if (reacquire) {
+        if (!retryLeft) { fail(RELOAD_MSG); return false; }
+        retryLeft = false;
+      }
+      document.title = `Storyteller: ${gate.typeName || c}`;
+      const load = loadCoterie(c);
+      coterieGen = coterieLoadGeneration();
+      const result = await load;
+      if (isStale()) return false;
+      if (result === 'missing') { leave(GONE_MSG); return false; }
+      if (result === 'superseded') return acquireCoterie(first, true);
+      return true;
+    }
 
     (async () => {
-      const uid = auth.currentUser?.uid ?? null;
-      const gate = await readStorytellerGate(c);
-      if (cancelled) return;
-      if (!gate.exists) { error.value = `No Coterie found with code “${c}”.`; resolving.value = false; return; }
-      if (!isStorytellerOf(gate.storytellerUid, uid)) {
-        showToast("You're not the Storyteller of this Coterie.", 'warning');
-        route('/vamp/', true);
+      if (!user?.emailVerified) {
+        leave('Storytellers must link a verified email first.');
         return;
       }
+      if (!await acquireCoterie(true, false)) return;
       code.value = c;
-      document.title = `Storyteller: ${gate.typeName || c}`;
-      await loadCoterie(c);
-      await loadStState(c);
-      if (cancelled) return;
-      /* Keyed on member IDs, so summary-only updates (Hunger, name) don't churn listeners */
+      const stLoad = loadStState(c);
+      stGen = stLoadGeneration();
+      const st = await stLoad;
+      if (isStale()) return;
+      if (st !== 'loaded') {
+        fail(st === 'denied'
+          ? "This Storyteller dashboard refused to open. If you just claimed the seat, reload in a moment."
+          : "Couldn't load your Storyteller dashboard. Reload to try again.");
+        return;
+      }
+      live.value = true;
+
+      /* Another load, a reset, or the Coterie's deletion can swap the shared context */
+      stopWatch = effect(() => {
+        if (activeCoterie.value === c || !live.peek()) return;
+        live.value = false;
+        queueMicrotask(() => {
+          acquireCoterie(false, true)
+            .then(ok => {
+              if (!ok || isStale()) return;
+              if (activeCoterie.value === c) live.value = true; else fail(RELOAD_MSG);
+            })
+            .catch(err => fail(err instanceof Error ? err.message : String(err)));
+        });
+      });
+
+      /* Keyed on member IDs, so summary-only updates (Hunger, name) don't churn listeners; identity joins at render */
       let memberKey: string | null = null;
       stopRoster = effect(() => {
         if (activeCoterie.value !== c) return;
@@ -58,33 +143,44 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
         memberKey = key;
         unsubRoster?.();
         unsubRoster = subscribeStRoster(members, uid!, r => {
-          roster.value = r;
+          roster.value = reuseRoster(roster.peek(), r);
           resolving.value = false;
         });
       });
-    })().catch(err => {
-      if (!cancelled) { error.value = err instanceof Error ? err.message : String(err); resolving.value = false; }
-    });
+    })().catch(err => fail(err instanceof Error ? err.message : String(err)));
 
+    /* Shared state is torn down only while this load still owns it, so a newer route's load survives */
     return () => {
-      cancelled = true;
+      torn = true;
+      stopWatch?.();
       stopRoster?.();
       unsubRoster?.();
-      flushStState();   // commits pending edits before the reset
-      resetStState();
-      stopCoterieListener();
+      if (stGen !== null) {
+        flushStState();
+        resetStState(stGen);
+      }
+      if (coterieGen !== null) stopCoterieListener(coterieGen);
     };
   }, [coterieCode]);
+
+  useEffect(() => {
+    const dispose = effect(() => { stLiveCode.value = live.value ? code.value : null; });
+    return () => { dispose(); stLiveCode.value = null; };
+  }, []);
 
   /* A kick-vote or step-down in another tab clears storytellerUid; bounce rather than strand a dead dashboard */
   useEffect(() => effect(() => {
     const stUid = coterieState.value.storytellerUid;
-    if (resolving.value || !code.value || activeCoterie.value !== code.value) return;
-    if (!isStorytellerOf(stUid, auth.currentUser?.uid ?? null)) {
-      showToast("You're no longer the Storyteller of this Coterie.", 'warning');
-      route('/vamp/', true);
-    }
+    if (!live.value || activeCoterie.value !== code.value) return;
+    if (!isStorytellerOf(stUid, auth.currentUser?.uid ?? null)) bounce(NOT_ST_MSG);
   }), []);
+
+  /* Fresh array only when an entry really changed, so unrelated Coterie snapshots don't re-render every tile */
+  const viewRef = useRef<StRosterEntry[]>([]);
+  const view = useComputed(() => {
+    viewRef.current = reuseRoster(viewRef.current, withLiveIdentity(roster.value, coterieState.value.members));
+    return viewRef.current;
+  });
 
   /* Reskins only /st; the lifecycle effect defers while mounted, and cleanup restores the device theme */
   useLayoutEffect(() => {
@@ -119,6 +215,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
   /* Device-local display preference, not stState */
   const railW = useSignal(Math.min(28, Math.max(16, parseFloat(localStorage.getItem('vamp-st-rail-w') ?? '') || 16)));
   function onSplitDown(e: PointerEvent) {
+    if (e.button !== 0) return;
     e.preventDefault();
     const startX = e.clientX, startW = railW.value;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -140,7 +237,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
   return (
     <div class="vamp-st-dash">
       <div class="vamp-st__body" style={{ gridTemplateColumns: `${railW.value}rem auto minmax(0, 1fr)` }}>
-        <StRosterRail code={code.value} roster={roster.value} />
+        <StRosterRail code={code.value} roster={view.value} />
         <div
           class="vamp-st__split"
           onPointerDown={onSplitDown}
@@ -150,7 +247,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
           title="Drag to resize"
         />
         <section class="vamp-st__stage" aria-label="Dashboard canvas">
-          <StCanvas roster={roster.value} />
+          <StCanvas roster={view.value} />
           <div class="vamp-st-guard" role="status">
             <p>The Storyteller’s table needs more room.</p>
           </div>

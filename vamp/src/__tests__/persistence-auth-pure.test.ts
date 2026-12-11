@@ -8,13 +8,15 @@ vi.mock('../firebase', () => ({
   sendEmailLink: vi.fn(),
 }));
 vi.mock('firebase/firestore', () => ({
-  collection: vi.fn(), doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), setDoc: vi.fn(),
+  collection: vi.fn(), doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), getDocFromServer: vi.fn(), setDoc: vi.fn(), updateDoc: vi.fn(),
   deleteDoc: vi.fn(), deleteField: vi.fn(), query: vi.fn(), where: vi.fn(),
   serverTimestamp: vi.fn(), onSnapshot: vi.fn(), runTransaction: vi.fn(),
 }));
 
-import { stripMetadata, clampGiftQty } from '../state/persistence';
+import { stripMetadata, clampGiftQty, migrateRow } from '../state/persistence';
+import { isPending } from '../state/charSync';
 import { emailLinkErrorMessage } from '../components/EmailLinkPrompt';
+import { emailLinkPath, typedEmail } from '../state/emailLink';
 
 describe('stripMetadata', () => {
   it('blanks null touchstone slots in place so Convictions stay index-aligned', () => {
@@ -48,6 +50,18 @@ describe('stripMetadata', () => {
   });
 });
 
+describe('migrateRow', () => {
+  it('takes the baseline from the normalized state, so a clean old row with legacy portrait fields has nothing to push', () => {
+    const row = migrateRow({
+      id: 'c1', ownerId: 'u', coterieId: null, slug: 'ana', public: false, schemaVersion: 1, updatedAt: 0,
+      name: 'Ana', portraitUrl: 'a.png', giftReceipts: { g1: {} },
+    } as unknown as Parameters<typeof migrateRow>[0]);
+    expect(row.portraits).toEqual([{ url: 'a.png', x: 50, y: 50, scale: 1 }]);
+    expect(isPending(stripMetadata(row as unknown as Record<string, unknown>), row)).toBe(false);
+    expect(row).not.toHaveProperty('giftReceipts');
+  });
+});
+
 describe('clampGiftQty', () => {
   it('falls back to 1 for non-finite input', () => {
     expect(clampGiftQty(NaN, 5)).toBe(1);
@@ -69,5 +83,20 @@ describe('emailLinkErrorMessage', () => {
 
   it('never leaks a raw Firebase message for unknown errors', () => {
     expect(emailLinkErrorMessage(new Error('Firebase: Error (auth/weird).'))).toBe('Failed to send email link.');
+  });
+});
+
+describe('email link account switch', () => {
+  it('asks only a signed-in email account opening another address', () => {
+    expect(emailLinkPath({ isAnonymous: false, email: 'a@x.com' }, 'b@x.com')).toBe('other-account');
+    expect(emailLinkPath({ isAnonymous: false, email: 'A@x.com' }, 'a@X.com')).toBe('sign-in');
+    expect(emailLinkPath({ isAnonymous: true, email: null }, 'b@x.com')).toBe('link-anonymous');
+    expect(emailLinkPath(null, 'b@x.com')).toBe('sign-in');
+  });
+
+  it('trims a typed address once and treats a blank one as cancel', () => {
+    expect(typedEmail('  b@x.com ')).toBe('b@x.com');
+    expect(typedEmail('   ')).toBeNull();
+    expect(typedEmail(null)).toBeNull();
   });
 });
