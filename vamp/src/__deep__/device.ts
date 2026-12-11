@@ -20,6 +20,10 @@ export interface Device {
   st: StHaven;
   sts: StStateModule;
   toasts: Toasts;
+  /* The mocked auth; replacing currentUser acts as a sign-in from another tab, though db keeps its token */
+  auth: { currentUser: { uid: string; email: string | null; emailVerified: boolean; isAnonymous: boolean } | null };
+  /* Stops every live listener on path and delivers err to it, as the server does when rules start denying */
+  failListener(path: string, err?: unknown): void;
   /* beforeTxn runs ahead of every transaction; insideTxnOnce and afterTxnOnce run inside the next attempt and after
      the next commit; onUpdateSent runs once as an updateDoc is issued, and afterUpdate delays its resolution;
      beforeSetDoc delays issuing every setDoc; beforeServerRead runs ahead of every getDocFromServer */
@@ -54,9 +58,11 @@ export async function makeDevice(uid: string, idb = new Map<string, unknown>(), 
   const db = emulatorDb(uid, email ? { email, email_verified: true } : {});
   const hooks: Device['hooks'] = {};
   const snapshots: Device['snapshots'] = [];
+  const auth: Device['auth'] = { currentUser: { uid, email, emailVerified: !!email, isAnonymous: !email } };
+  const listeners = new Set<{ path: string; stop: () => void; fail: (err: unknown) => void }>();
   vi.doMock('../firebase', () => ({
     db,
-    auth: { currentUser: { uid, email, emailVerified: !!email, isAnonymous: !email } },
+    auth,
     linkedEmail: { value: null },
   }));
   const prefs = sharedPrefs.get(idb) ?? new Map<string, unknown>();
@@ -101,11 +107,15 @@ export async function makeDevice(uid: string, idb = new Map<string, unknown>(), 
       onSnapshot: (ref: { path: string }, ...rest: unknown[]) => {
         const i = rest.findIndex(a => typeof a === 'function');
         const next = rest[i] as (snap: { metadata: { hasPendingWrites: boolean; fromCache: boolean } }) => void;
+        const onError = typeof rest[i + 1] === 'function' ? rest[i + 1] as (err: unknown) => void : undefined;
         rest[i] = (snap: { metadata: { hasPendingWrites: boolean; fromCache: boolean } }) => {
           snapshots.push({ path: ref.path, hasPendingWrites: snap.metadata.hasPendingWrites, fromCache: snap.metadata.fromCache });
           next(snap);
         };
-        return (real.onSnapshot as (...a: unknown[]) => () => void)(ref, ...rest);
+        const unsub = (real.onSnapshot as (...a: unknown[]) => () => void)(ref, ...rest);
+        const entry = { path: ref.path, stop: unsub, fail: (err: unknown) => onError?.(err) };
+        listeners.add(entry);
+        return () => { listeners.delete(entry); unsub(); };
       },
       setDoc: async (...args: Parameters<typeof real.setDoc>) => {
         await hooks.beforeSetDoc?.();
@@ -149,7 +159,15 @@ export async function makeDevice(uid: string, idb = new Map<string, unknown>(), 
   const st = await import('../state/stHaven');
   const sts = await import('../state/stState');
   return {
-    uid, db, idb, prefs, p, ch, co, st, sts, toasts, hooks, snapshots,
+    uid, db, idb, prefs, p, ch, co, st, sts, toasts, hooks, snapshots, auth,
+    failListener(path: string, err: unknown = Object.assign(new Error('denied'), { code: 'permission-denied' })) {
+      for (const l of [...listeners]) {
+        if (l.path !== path) continue;
+        listeners.delete(l);
+        l.stop();
+        l.fail(err);
+      }
+    },
     get hearsTabs() { return flags.hearsTabs; },
     set hearsTabs(v: boolean) { flags.hearsTabs = v; },
     get offline() { return flags.offline; },
@@ -172,5 +190,6 @@ export function release(...devices: Device[]): void {
     d.p.stopAutoSave();
     d.p.stopOwnCharacterWatch();
     d.p.stopCoterieListener();
+    d.sts.resetStState();
   }
 }

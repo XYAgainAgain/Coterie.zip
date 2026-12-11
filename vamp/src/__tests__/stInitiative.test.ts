@@ -273,6 +273,17 @@ describe('coerceInitiative', () => {
     expect(out).toMatchObject({ turn: 2, round: 4 });
   });
 
+  it('derives the same turn ids from a legacy doc on every read, so two devices merge one copy', () => {
+    const raw = { npcs: [{ id: 'a', name: 'Ghoul', tpr: 2, slot: 1 }] };
+    const ids = coerceInitiative(raw).turns.map(t => t.id);
+    expect(coerceInitiative(raw).turns.map(t => t.id)).toEqual(ids);
+    expect(new Set(ids).size).toBe(2);
+    expect(coerceInitiative({ entries: [{ id: 'x', name: 'Moe' }] }).turns.map(t => t.id))
+      .toEqual(coerceInitiative({ entries: [{ id: 'x', name: 'Moe' }] }).turns.map(t => t.id));
+    const bare = { opponents: [{ id: 'a', name: 'A', color: 0 }], turns: [] };
+    expect(coerceInitiative(bare).turns).toEqual(coerceInitiative(bare).turns);
+  });
+
   it('migrates the oldest {entries} model into single-turn opponents', () => {
     const out = coerceInitiative({ entries: [{ id: 'x', name: 'Moe', value: 12 }, { id: 'y', name: 'Lor', value: 9 }], round: 2 });
     expect(out.opponents.map(o => o.name)).toEqual(['Moe', 'Lor']);

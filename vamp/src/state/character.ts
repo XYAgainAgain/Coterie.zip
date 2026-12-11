@@ -923,12 +923,6 @@ export function removeQtyFromItem(id: string, amount: number) {
   }));
 }
 
-/* Idempotent on id, so a re-claim from a stale queue no-ops */
-export function receiveItem(item: Item) {
-  if (character.value.items.some(i => i.id === item.id)) return;
-  setItems([...character.value.items, item]);
-}
-
 /* Called before a gifted container leaves, so its contents don't strand */
 export function freeContainerChildren(containerId: string) {
   const items = character.value.items;
@@ -940,8 +934,4 @@ export function receiveItems(incoming: Item[]) {
   const have = new Set(character.value.items.map(i => i.id));
   const fresh = incoming.filter(i => !have.has(i.id));
   if (fresh.length) setItems([...character.value.items, ...fresh]);
-}
-
-export function removeItems(ids: Set<string>) {
-  setItems(character.value.items.filter(i => !ids.has(i.id)));
 }

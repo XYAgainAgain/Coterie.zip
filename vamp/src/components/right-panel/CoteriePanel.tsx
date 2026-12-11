@@ -6,7 +6,7 @@ import {
 } from '../../state/coterie';
 import { editMode } from '../../state/ui';
 import { activeCoterie, createCoterie, joinCoterie, leaveCoterie, activeCharacterId, setStConsent, setStDeclined, castStKickVote } from '../../state/persistence';
-import { activeStConsent, activeStDeclined, consentValid } from '../../state/storyteller';
+import { activeStConsent, activeStDeclined, consentValid, declinedSeat } from '../../state/storyteller';
 import { auth } from '../../firebase';
 import { EditableTextField } from '../EditableTextField';
 import { showToast } from '../../state/toasts';
@@ -543,16 +543,17 @@ function StorytellerSection() {
   const uid = auth.currentUser?.uid;
   if (!charId) return null;
 
-  const consented = consentValid(activeStConsent.value, stUid);
-  const declinedThisSt = !!stUid && activeStDeclined.value === stUid;
+  const claimId = cot.stClaimId;
+  const consented = consentValid(activeStConsent.value, stUid, claimId);
+  const declinedThisSt = declinedSeat(activeStDeclined.value, stUid, claimId);
   const hasVoted = !!uid && cot.stKickVotes.includes(uid);
 
   async function decide(approve: boolean) {
     if (!stUid || busy.value) return;
     busy.value = true;
     try {
-      if (approve) await setStConsent(charId!, stUid);
-      else await setStDeclined(charId!, stUid);
+      if (approve) await setStConsent(charId!, stUid, claimId);
+      else await setStDeclined(charId!, stUid, claimId);
     } catch {
       showToast('Could not save your Storyteller decision.', 'error');
     }

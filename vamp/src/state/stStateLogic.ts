@@ -1,7 +1,8 @@
 /* Pure core for the stState doc; Firestore I/O lives in stState.ts */
 import type { CustomTheme, ThemeBase, EyeAnim } from '../themes/customTheme';
 import type { Clock } from './character';
-import { coerceInitiative, blankInitiative, type InitiativeState } from './stInitiativeLogic';
+import { coerceInitiative, blankInitiative, legacyInitiative, type InitiativeState } from './stInitiativeLogic';
+import { mergeById, mergeKey, stableJson, type KeyJson } from './charSync';
 
 export interface StTile {
   id: string;
@@ -170,4 +171,79 @@ export function coerceStState(data: Record<string, unknown> | null | undefined):
 /* Mirrors the sheet's activeCharacterId guard: a slow save can't stomp a Coterie the ST switched to */
 export function shouldCommitStWrite(intendedCode: string | null, activeCode: string | null): boolean {
   return intendedCode !== null && intendedCode === activeCode;
+}
+
+/* The fields two devices merge; gridVersion rides along with every write */
+export const ST_SYNC_KEYS = ['layout', 'notes', 'initiative', 'clocks', 'theme', 'stRollMode'] as const;
+export type StSyncKey = typeof ST_SYNC_KEYS[number];
+
+export function stJson(state: StState): KeyJson {
+  const out: KeyJson = {};
+  for (const k of ST_SYNC_KEYS) out[k] = stableJson(state[k]);
+  return out;
+}
+
+/* Per key, from the coerced doc (the same normalized form the local state takes); a missing doc reads as blank */
+export function stServerBaseline(raw: Record<string, unknown> | null | undefined): KeyJson {
+  return stJson(coerceStState(raw));
+}
+
+/* Keys stored in an older format, which the next push writes back even when unchanged. Layout must go with any write,
+   since every write stamps the current gridVersion. */
+export function stMigrationKeys(raw: Record<string, unknown> | null | undefined): StSyncKey[] {
+  const out: StSyncKey[] = [];
+  if (raw && toInt(raw.gridVersion, 1) < ST_GRID_VERSION) out.push('layout');
+  if (raw && typeof raw.notes === 'string') out.push('notes');
+  if (raw && legacyInitiative(raw.initiative)) out.push('initiative');
+  return out;
+}
+
+export function stDirtyKeys(state: StState, baseline: KeyJson): StSyncKey[] {
+  return ST_SYNC_KEYS.filter(k => stableJson(state[k]) !== baseline[k]);
+}
+
+/* Both sides changed it: opponents and turns merge by id, each pointer field (turn, round, current) takes the side
+   that moved it (local when both did), and turns of a removed opponent drop */
+function mergeInitiative(local: InitiativeState, remote: InitiativeState, base: InitiativeState): InitiativeState {
+  const opponents = (mergeById(local.opponents, remote.opponents, base.opponents) ?? local.opponents) as InitiativeState['opponents'];
+  const ids = new Set(opponents.map(o => o.id));
+  const turns = ((mergeById(local.turns, remote.turns, base.turns) ?? local.turns) as InitiativeState['turns'])
+    .filter(t => ids.has(t.opponentId));
+  const pick = <K extends 'turn' | 'round' | 'current'>(k: K): InitiativeState[K] => (local[k] === base[k] ? remote[k] : local[k]);
+  const out: InitiativeState = { ...local, opponents, turns, turn: pick('turn'), round: pick('round') };
+  const current = pick('current');
+  if (current === undefined) delete out.current; else out.current = current;
+  return out;
+}
+
+/* charSync's three-way merge, plus a per-id merge inside initiative */
+export function stMergeKey(key: StSyncKey, local: unknown, remote: unknown, baseJson: string | undefined): unknown {
+  if (key === 'initiative' && baseJson !== undefined) {
+    const lj = stableJson(local);
+    const rj = stableJson(remote);
+    if (lj === baseJson) return remote;
+    if (rj === baseJson || lj === rj) return local;
+    return mergeInitiative(local as InitiativeState, remote as InitiativeState, coerceInitiative(JSON.parse(baseJson)));
+  }
+  return mergeKey(key, local, remote, baseJson);
+}
+
+/* Each key merges against `base(key)`; keys it answers undefined for are left alone. A note open in an editor (and its
+   tile) survives a remote delete, so the draft has somewhere to land. */
+export function mergeStState(
+  local: StState, remote: StState, base: (k: StSyncKey) => string | undefined, editing: ReadonlySet<string> = new Set(),
+): { merged: StState; changed: boolean } {
+  const merged: StState = { ...local };
+  const m = merged as unknown as Record<StSyncKey, unknown>;
+  for (const k of ST_SYNC_KEYS) {
+    const b = base(k);
+    if (b !== undefined) m[k] = stMergeKey(k, local[k], remote[k], b);
+  }
+  for (const id of editing) {
+    const note = local.notes.find(n => n.id === id);
+    if (note && !merged.notes.some(n => n.id === id)) merged.notes = [...merged.notes, note];
+    const tile = local.layout.find(t => t.id === `notes:${id}`);
+    if (tile && !merged.layout.some(t => t.id === tile.id)) merged.layout = [...merged.layout, tile];
+  }
+  return { merged, changed: stableJson(merged) !== stableJson(local) };
 }

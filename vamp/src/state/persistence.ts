@@ -1,21 +1,22 @@
 import { signal, effect, batch } from '@preact/signals';
 import {
-  collection, doc, getDoc, getDocs, getDocFromServer, setDoc, updateDoc, deleteField,
-  query, where, serverTimestamp, onSnapshot, runTransaction, type DocumentSnapshot,
+  collection, doc, getDoc, getDocs, getDocFromServer, setDoc, deleteField,
+  query, where, serverTimestamp, onSnapshot, runTransaction, Timestamp, type DocumentSnapshot, type Transaction,
 } from 'firebase/firestore';
 import { route } from 'preact-router';
 import { db, auth, linkedEmail } from '../firebase';
-import { character, type CharacterState, type Note, BLANK_CHARACTER, maxHPFor, moveItem, removeQtyFromItem, receiveItems, removeItems, freeContainerChildren } from './character';
+import { character, type CharacterState, type Note, BLANK_CHARACTER, maxHPFor, moveItem, removeQtyFromItem, receiveItems, freeContainerChildren } from './character';
 import { consentMatchesSt, type StRosterEntry, type StRosterVitals } from './stRosterLogic';
 import { normalizeHex } from '../themes/customTheme';
 import { collectSubtree, isDescendant, isContainerItem } from '../data/itemTree';
-import { activeStConsent, activeStDeclined, kickVotePassed, type StConsent } from './storyteller';
+import { activeStConsent, activeStDeclined, kickVoteFields, declineKey, claimKey, consentOf, sameClaim, type StConsent } from './storyteller';
 import { stDashboardActive } from './stState';
+import { wStamp, consentStamp, warnIfStaleBuild, isDenied, isMemberOf, STALE_BUILD_MSG } from './writeStamp';
 import type { Item, ItemType, Gift } from '../data/types';
 import { isEquippableType, STASH_ID, HAVEN_ID } from '../data/itemTags';
 import { giftDisplayName, pickVerb, giftRecipientToast } from '../data/gifts';
 import { forceToast } from './toasts';
-import { coterieState, masqueradeClock, blankCoterie, coterieDirtyFields, clearCoterieDirty, masqueradeDirty, type CoterieOwnedField } from './coterie';
+import { coterieState, masqueradeClock, blankCoterie, coterieDirtyFields, clearCoterieDirty, masqueradeDirty, mergeCoterieStats, changedCoterieStats, settleCoterieStats, pinStats, ROSTER_MAX, ROSTER_FULL_MSG, type CoterieOwnedField } from './coterie';
 import type { CoterieState, CoterieMember } from './coterie';
 import { buildMemberSummary, memberSummaryEqual } from './memberSummary';
 import type { Clock } from './character';
@@ -26,7 +27,7 @@ import { showToast } from './toasts';
 import { firestoreSafe } from './firestoreSafe';
 import { smartQuotes } from '../utils/smartQuotes';
 import {
-  stableJson, parentJson, dirtyKeys, notesDirty, isPending, mergeRemote, mergeRemoteNotes, ackPush, ackCommit, mergeKey,
+  stableJson, parentJson, dirtyKeys, notesDirty, isPending, mergeRemote, mergeRemoteNotes, ackPush, ackCommit, ackItemsKey, mergeKey,
   migrateSyncMeta, saveRetryDelay, adoptLegacy, onceTimer, parentNotesChoice, NOTES_KEY, type KeyJson, type SyncMeta, type RemoteMerge,
 } from './charSync';
 
@@ -287,7 +288,7 @@ function rowFromCloud(id: string, uid: string, raw: Record<string, unknown>): ID
     /* The parent's notes field or the blank default, so the first Notebook read replaces it */
     notesBaseline: stableJson(state.notes),
     pendingCreate: false,
-    stConsent: (raw.stConsent as StConsent | null) ?? null,
+    stConsent: consentOf(raw.stConsent),
     stDeclined: (raw.stDeclined as string | null) ?? null,
   };
 }
@@ -401,6 +402,7 @@ function refreshRow(id: string, stored: IDBCharacterRecord, follow = true): void
   if (!old || deletedIds.has(id)) return;
   const fresh = migrateRow(stored);
   if (JSON.stringify(fresh) === JSON.stringify(old)) return;
+  if (fresh.baseline?.items !== old.baseline?.items) bumpItemsRev(id);
   rows.set(id, fresh);
   if (activeCharacterId.peek() !== id) return;
   const live = character.peek() as unknown as Record<string, unknown>;
@@ -847,9 +849,24 @@ function attachOwnCharacterListener(id: string, gen: number, retried = false): v
   });
 }
 
-/* Parent writes in flight; a server snapshot waits for the ack so the merge sees the advanced baseline */
-const parentInFlight = new Set<string>();
+/* Parent writes in flight, counted, since a push and a Haven transfer can overlap; a server snapshot waits for the ack
+   so the merge sees the advanced baseline */
+const parentInFlight = new Map<string, number>();
+function holdParent(id: string): void {
+  parentInFlight.set(id, (parentInFlight.get(id) ?? 0) + 1);
+}
+function unholdParent(id: string): void {
+  const n = (parentInFlight.get(id) ?? 1) - 1;
+  if (n > 0) parentInFlight.set(id, n); else parentInFlight.delete(id);
+}
 const heldSnapshots = new Map<string, { raw: Record<string, unknown>; switchContext: boolean }>();
+
+/* Bumped whenever this tab moves a sheet's items baseline, even to the same list, so a late Haven ack can tell */
+const itemsBaselineRevs = new Map<string, number>();
+const itemsRev = (id: string): number => itemsBaselineRevs.get(id) ?? 0;
+function bumpItemsRev(id: string): void {
+  itemsBaselineRevs.set(id, itemsRev(id) + 1);
+}
 
 /* A legacy row's adoption waits on its backup write; snapshots arriving meanwhile wait in heldSnapshots */
 const legacyAdoptions = new Map<string, Promise<void>>();
@@ -857,6 +874,7 @@ const legacyAdoptions = new Map<string, Promise<void>>();
 /* Never writes Firestore: clean keys take the remote value, so only dirty keys are left to push */
 function applyServerDoc(id: string, raw: Record<string, unknown>, switchContext: boolean): void {
   sheetSurvived(id);
+  cancelReread(id);
   if (parentInFlight.has(id) || legacyAdoptions.has(id)) {
     const held = heldSnapshots.get(id);
     heldSnapshots.set(id, { raw, switchContext: switchContext || !!held?.switchContext });
@@ -908,6 +926,7 @@ async function adoptLegacyParent(id: string, raw: Record<string, unknown>, switc
     }, switchContext);
     if (stale) continue;
     if (!stored) return;
+    bumpItemsRev(id);
     /* A listener adoption has no push behind it; the load and push paths push after awaiting this */
     const now = rows.get(id);
     if (switchContext && now && !pushBlocked(id) && rowPending(now)) void requestPush(id);
@@ -948,7 +967,7 @@ function serverRow(
     recoveredAs: recoveredAs ?? row.recoveredAs,
     slug: (raw.slug as string) ?? row.slug,
     schemaVersion: (raw.schemaVersion as number) ?? row.schemaVersion,
-    stConsent: (raw.stConsent as StConsent | null) ?? null,
+    stConsent: consentOf(raw.stConsent),
     stDeclined: (raw.stDeclined as string | null) ?? null,
   };
   const remoteCoterie = (raw.coterieId as string | null) ?? null;
@@ -966,6 +985,7 @@ function commitServerDoc(id: string, raw: Record<string, unknown>, recoveredAs: 
   if (!row) return;
   const remote = stripMetadata(raw);
   const { next, m, coterieMoved } = serverRow(row, raw, remote, recoveredAs);
+  bumpItemsRev(id);
   updateRow(id, base => {
     const n = base === row ? next : serverRow(base, raw, remote, recoveredAs).next;
     return JSON.stringify(n) === JSON.stringify(base) ? null : n;
@@ -1154,7 +1174,7 @@ async function pushCharacter(id: string): Promise<void> {
   if (!row || row.ownerId !== uid || deletedIds.has(id) || pushBlocked(id)) return;
 
   if (activeCharacterId.peek() === id && row.coterieId && activeCoterie.peek() === row.coterieId) {
-    await syncMemberToCoterie(id, rowState(row), row.coterieId, row.slug, false);
+    await syncMemberToCoterie(id, rowState(row), row.coterieId, row.slug);
   }
 
   let parent: PushOutcome;
@@ -1226,7 +1246,7 @@ async function pushParent(id: string, uid: string): Promise<PushOutcome> {
   let fields: Record<string, unknown> = {};
   let after: Record<string, unknown> = {};
 
-  parentInFlight.add(id);
+  holdParent(id);
   let outcome: PushOutcome;
   try {
     /* Dirty keys only, each merged against the server copy, so a key another device changed stays theirs unless this
@@ -1252,14 +1272,13 @@ async function pushParent(id: string, uid: string): Promise<PushOutcome> {
     outcome = pushFailure(err);
     if (outcome === 'failed') console.warn('[Persist] Firestore save failed; edit kept locally:', err);
   }
-  parentInFlight.delete(id);
+  unholdParent(id);
   if (outcome === 'sent') ackParent(id, readRaw, fields, after, sentState, atSend);
   releaseHeldSnapshot(id);
   return outcome;
 }
 
-/* The sheet takes the server copy the push left. A snapshot held meanwhile that the transaction's read already covered
-   is replaced by that copy, or it would roll the pushed keys back until their echo; an unclear order rereads. */
+/* The sheet takes the server copy the push left */
 function ackParent(
   id: string, readRaw: Record<string, unknown>, fields: Record<string, unknown>, after: Record<string, unknown>,
   sentState: KeyJson, atSend: KeyJson,
@@ -1269,11 +1288,18 @@ function ackParent(
   if (!row) return;
   const ack = (r: IDBCharacterRecord) => healMerged(ackCommit(rowState(r), after, sentState, r.baseline, atSend));
   const m = ack(row);
+  if (row.baseline?.items === atSend.items) bumpItemsRev(id);
   updateRow(id, r => {
     const x = r === row ? m : ack(r);
     return { ...r, ...x.merged, baseline: x.baseline };
   });
   if (activeCharacterId.peek() === id && m.changed) character.value = m.merged;
+  settleHeld(id, readRaw, fields);
+}
+
+/* A snapshot held meanwhile that the write's read already covered is replaced by the written copy, or it would roll the
+   written keys back until their echo; an unclear order rereads */
+function settleHeld(id: string, readRaw: Record<string, unknown>, fields: Record<string, unknown>): void {
   const held = heldSnapshots.get(id);
   if (!held) return;
   const order = writeOrder(held.raw.updatedAt, readRaw.updatedAt);
@@ -1299,10 +1325,26 @@ function sameVersion(a: Record<string, unknown>, b: Record<string, unknown>): bo
   return stableJson(x) === stableJson(y);
 }
 
-async function rereadParent(id: string, switchContext: boolean): Promise<void> {
+/* A failed read retries on the save backoff until it lands or a newer snapshot arrives */
+const rereadRetries = new Map<string, ReturnType<typeof setTimeout>>();
+async function rereadParent(id: string, switchContext: boolean, attempt = 0): Promise<void> {
   let read: CloudRead;
-  try { read = await readOwnDocFromServer(id); } catch { return; }
+  try {
+    read = await readOwnDocFromServer(id);
+  } catch {
+    if (deletedIds.has(id) || !rows.has(id) || rereadRetries.has(id)) return;
+    rereadRetries.set(id, setTimeout(() => {
+      rereadRetries.delete(id);
+      void rereadParent(id, switchContext, attempt + 1);
+    }, saveRetryDelay(attempt)));
+    return;
+  }
   if (read.kind === 'doc' && !deletedIds.has(id)) applyServerDoc(id, read.data, switchContext);
+}
+
+function cancelReread(id: string): void {
+  const t = rereadRetries.get(id);
+  if (t) { clearTimeout(t); rereadRetries.delete(id); }
 }
 
 /* A transaction, so the create can't wait in the offline queue and stall every sheet's push. The create rule needs
@@ -1344,7 +1386,10 @@ async function createParent(id: string, uid: string, row: IDBCharacterRecord): P
   }
   /* An earlier create landed without its ack: the cloud copy merges like a server read, and dirty keys push next */
   if (landed) applyServerDoc(id, landed, false);
-  else patchRow(id, cur => ({ baseline: ackPush(cur.baseline, sent, undefined), pendingCreate: false }));
+  else {
+    bumpItemsRev(id);
+    patchRow(id, cur => ({ baseline: ackPush(cur.baseline, sent, undefined), pendingCreate: false }));
+  }
   if (ownWatchPendingId === id && activeCharacterId.peek() === id) {
     ownWatchPendingId = null;
     attachOwnCharacterListener(id, ownWatchGen);
@@ -1622,8 +1667,6 @@ export async function deleteCharacter(id: string): Promise<void> {
   if (!uid) throw new Error('Not authenticated');
   const cloud = await getOwnCharacterDocOnline(id);
   await getRow(id);
-  /* Queries can't run in a transaction, so the account's characters are read first */
-  const own = await ownCharacterIds(uid);
 
   /* Holds every push for this character until the outcome is known, so nothing recreates the doc */
   deletedIds.add(id);
@@ -1655,19 +1698,28 @@ export async function deleteCharacter(id: string): Promise<void> {
     coterieId = cid;
     const coterieRef = cid ? doc(db, 'coteries', cid) : null;
     const cs = coterieRef ? await t.get(coterieRef) : null;
-    if (coterieRef && cs?.exists()) {
-      const uids: string[] = cs.data().memberUids ?? [];
+    /* An account the Storyteller removed drops only a leftover entry of this sheet, which a removal cut short leaves */
+    if (coterieRef && cs?.exists() && !((cs.data().memberUids as string[]) ?? []).includes(uid)) {
       const members: CoterieMember[] = cs.data().members ?? [];
-      const keepUid = keepsMemberUid(own, id, members);
-      if (uids.length <= 1 && !keepUid) {
+      if (members.some(m => m.characterId === id)) {
+        t.update(coterieRef, { members: members.filter(m => m.characterId !== id), ...wStamp() });
+      }
+    } else if (coterieRef && cs?.exists()) {
+      const data = cs.data();
+      const uids: string[] = data.memberUids ?? [];
+      const members: CoterieMember[] = data.members ?? [];
+      const keepUid = await ownsOtherRosterSheet(t, uid, id, members);
+      const remaining = keepUid ? uids : uids.filter(u => u !== uid);
+      if (remaining.length === 0) {
         t.delete(coterieRef);
         deletedCoterie = true;
       } else {
         /* Drop the roster entry too, or it lingers as a phantom member */
         t.update(coterieRef, {
-          memberUids: keepUid ? uids : uids.filter(u => u !== uid),
+          memberUids: remaining,
           members: members.filter(m => m.characterId !== id),
-          updatedAt: serverTimestamp(),
+          ...kickVoteFields(data.storytellerUid, data.stKickVotes, remaining, uid),
+          ...wStamp(),
         });
       }
     }
@@ -1680,7 +1732,8 @@ export async function deleteCharacter(id: string): Promise<void> {
   try {
     await withDeadline(txn, NETWORK_DEADLINE_MS);
     outcome = 'deleted';
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     outcome = await settleDelete(id, txn, !!cloud || sawParent);
   }
   if (outcome === 'kept') {
@@ -1728,50 +1781,26 @@ function onOnline(): void {
   void retryNotesReads();
   retryOwnCoterie();
   processGiftQueue();
+  const coterieId = activeCoterie.peek();
+  if (coterieId && lastCoterieData) checkRemoved(coterieId, lastCoterieData);
 }
 
-/* The account's character ids; null on a failed query */
-async function ownCharacterIds(uid: string): Promise<Set<string> | null> {
-  try {
-    const snap = await withDeadline(getDocs(query(collection(db, 'characters'), where('ownerId', '==', uid))), NETWORK_DEADLINE_MS);
-    return new Set(snap.docs.map(d => d.id));
-  } catch {
-    return null;
+/* Dropping the uid while another of the account's sheets is on the roster locks it out. Roster sheets are public, so
+   the transaction reads each owner, and a sheet that joins after any earlier read still counts. */
+async function ownsOtherRosterSheet(t: Transaction, uid: string, charId: string, members: CoterieMember[]): Promise<boolean> {
+  for (const m of members) {
+    if (m.characterId === charId) continue;
+    try {
+      const s = await t.get(doc(db, 'characters', m.characterId));
+      if (s.exists() && s.data().ownerId === uid) return true;
+    } catch (err) {
+      if (errCode(err) !== 'permission-denied') throw err;
+    }
   }
+  return false;
 }
 
-/* Dropping the uid while another of the account's characters is on the roster locks it out, so unknown keeps it.
-   The roster read inside the transaction decides, since an association read earlier can be stale. */
-function keepsMemberUid(own: Set<string> | null, charId: string, members: CoterieMember[]): boolean {
-  if (!own) return true;
-  return members.some(m => m.characterId !== charId && own.has(m.characterId));
-}
-
-/* Dropping the uid while another of the user's characters remains locks them out; null on a failed query. */
-async function ownsOtherMemberCharacter(uid: string, coterieId: string, excludeCharId: string): Promise<boolean | null> {
-  try {
-    const q = query(
-      collection(db, 'characters'),
-      where('ownerId', '==', uid),
-      where('coterieId', '==', coterieId),
-    );
-    const snap = await getDocs(q);
-    return snap.docs.some(d => d.id !== excludeCharId);
-  } catch {
-    return null;
-  }
-}
-
-/* Association fields never ride the autosave diff: join and Coterie create write them here, leave and a deleted Coterie in transactions */
-async function setCharacterCoterie(charId: string, coterieId: string | null): Promise<void> {
-  await updateDoc(doc(db, 'characters', charId), {
-    coterieId,
-    public: !!coterieId,
-    updatedAt: serverTimestamp(),
-  });
-  setRowCoterie(charId, coterieId);
-}
-
+/* Association fields never ride the autosave diff: create, join, leave, and a deleted Coterie write them in transactions */
 function setRowCoterie(charId: string, coterieId: string | null): void {
   patchRow(charId, () => ({ coterieId, public: !!coterieId }));
 }
@@ -1781,47 +1810,40 @@ async function syncMemberToCoterie(
   state: CharacterState,
   coterieId: string,
   slug: string,
-  /* Autosave only updates an entry, so a stale context can't re-enroll a character that left elsewhere */
-  addIfMissing: boolean,
 ): Promise<void> {
   try {
-    const summary = buildMemberSummary(state);
-
     /* Each write costs ~1 read per online player; slug is excluded since the roster holds the deduped form */
     const current = coterieState.value.members.find(m => m.characterId === characterId);
-    if (memberSummaryEqual(current, summary)) return;
+    if (memberSummaryEqual(current, buildMemberSummary(state))) return;
 
     const coterieRef = doc(db, 'coteries', coterieId);
 
     await runTransaction(db, async (txn) => {
       const coterieSnap = await txn.get(coterieRef);
       if (!coterieSnap.exists()) return;
-
-      const data = coterieSnap.data();
-      const members: CoterieMember[] = data.members ?? [];
-
-      const dedupedSlug = dedupeSlug(slug, characterId, members);
-
-      const idx = members.findIndex(m => m.characterId === characterId);
-      if (idx < 0 && !addIfMissing) return;
-      const entry: CoterieMember = { characterId, slug: dedupedSlug, ...summary };
-      /* Initiative is table-owned (ST and SceneTools write it), so carry it through this write */
-      const prevInit = idx >= 0 ? members[idx].initiative : undefined;
-      if (prevInit !== undefined) entry.initiative = prevInit;
-
-      const updated = [...members];
-      if (idx >= 0) {
-        updated[idx] = entry;
-      } else {
-        updated.push(entry);
-      }
-
+      const members: CoterieMember[] = coterieSnap.data().members ?? [];
+      /* Only an update, so a stale context can't re-enroll a character that left elsewhere */
+      if (!members.some(m => m.characterId === characterId)) return;
       txn.update(coterieRef, {
-        members: updated,
-        updatedAt: serverTimestamp(),
+        members: withRosterEntry(members, characterId, state, slug),
+        ...wStamp(),
       });
     });
-  } catch {}
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
+  }
+}
+
+/* The roster with this sheet's entry replaced or appended */
+function withRosterEntry(members: CoterieMember[], characterId: string, state: CharacterState, slug: string): CoterieMember[] {
+  const entry: CoterieMember = { characterId, slug: dedupeSlug(slug, characterId, members), ...buildMemberSummary(state) };
+  const idx = members.findIndex(m => m.characterId === characterId);
+  /* Initiative is table-owned (ST and SceneTools write it), so carry it through this write */
+  const prevInit = idx >= 0 ? members[idx].initiative : undefined;
+  if (prevInit !== undefined) entry.initiative = prevInit;
+  const updated = [...members];
+  if (idx >= 0) updated[idx] = entry; else updated.push(entry);
+  return updated;
 }
 
 const charSaveTimer = onceTimer(() => { void saveCharacter(); }, 2000);
@@ -1932,8 +1954,8 @@ export async function resolveCoterieCharacter(
     /* Consent, not ST status, admits a Storyteller; membership admits everyone else, an ST who plays here included. */
     const isMember = (coterieData.memberUids as string[] ?? []).includes(uid);
     const isStoryteller = (coterieData.storytellerUid ?? null) === uid;
-    const consentUid = (charSnap.data().stConsent as StConsent | undefined)?.uid;
-    const stConsented = isStoryteller && consentMatchesSt(consentUid, uid);
+    const stConsented = isStoryteller
+      && consentMatchesSt(charSnap.data().stConsent as StConsent | undefined, uid, coterieData.stClaimId);
     if (!isMember && !stConsented) {
       throw new Error("Sorry, you don't have permission to peek at this sheet! Try another coffin.");
     }
@@ -1967,7 +1989,7 @@ export async function loadCharacterForViewing(
   if (!isOwner) {
     const isMember = (coterieData.memberUids as string[] ?? []).includes(uid);
     const stConsented = (coterieData.storytellerUid ?? null) === uid
-      && consentMatchesSt((raw.stConsent as StConsent | undefined)?.uid, uid);
+      && consentMatchesSt(raw.stConsent as StConsent | undefined, uid, coterieData.stClaimId);
     if (!isMember && !stConsented) {
       throw new Error("Sorry, you don't have permission to peek at this sheet! Try another coffin.");
     }
@@ -1998,6 +2020,19 @@ let coterieUnsub: (() => void) | null = null;
 let coterieListenerRetry: ReturnType<typeof setTimeout> | null = null;
 
 const NO_DIRTY_FIELDS: ReadonlySet<CoterieOwnedField> = new Set();
+const BLANK_COTERIE_STATS = (): CoterieState['stats'] => ({ Clout: 0, Cohesion: 0, Charm: 0, Claim: 0, Currency: 0 });
+/* The last applied server stats: a stat that differs from it is this device's unsaved edit */
+let coterieStatsBase: CoterieState['stats'] = BLANK_COTERIE_STATS();
+/* A stats save in flight; the stats of a snapshot that lands meanwhile wait for its outcome */
+let statsFlight: { sent: Partial<CoterieState['stats']>; held: { stats: CoterieState['stats']; at: unknown } | null } | null = null;
+/* Stats a save committed, kept over every snapshot until one written after the save's read (so one that includes the
+   commit) applies */
+let statsAcked: { values: Partial<CoterieState['stats']>; readAt: unknown } | null = null;
+
+function pinAcked(stats: CoterieState['stats'], at: unknown): CoterieState['stats'] {
+  if (statsAcked && writeOrder(at, statsAcked.readAt) > 0) statsAcked = null;
+  return pinStats(stats, statsAcked?.values);
+}
 
 /* Older entries carry straight quotes */
 const curlNames = <T extends { name: string }>(members: T[]): T[] =>
@@ -2009,17 +2044,27 @@ function applyCoterie(data: Record<string, unknown>, dirty: ReadonlySet<CoterieO
   const giftQueue = (data.giftQueue as Gift[]) ?? [];
   const diceRolls = (data.diceRolls as RollLogEntry[]) ?? [];
   const storytellerUid = (data.storytellerUid as string | null) ?? null;
+  const stClaimId = claimKey(data.stClaimId);
   const stKickVotes = (data.stKickVotes as string[]) ?? [];
+  const remoteStats = { ...BLANK_COTERIE_STATS(), ...((data.stats as CoterieState['stats']) ?? {}) };
   /* The Clock applies unless our increment is in flight, so a stale snapshot can't revert it */
   if (data.masqueradeClock && !masqueradeDirty.value) {
     masqueradeClock.value = data.masqueradeClock as Clock;
   }
   /* A dirty field keeps its exact ref: saveCoterie's ref-equality guard-clear depends on it */
   const cur = coterieState.value;
+  let stats = remoteStats;
+  if (statsFlight) {
+    statsFlight.held = { stats: remoteStats, at: data.updatedAt };
+    stats = cur.stats;
+  } else {
+    const remote = pinAcked(remoteStats, data.updatedAt);
+    stats = dirty.has('stats') ? mergeCoterieStats(cur.stats, remote, coterieStatsBase) : remote;
+    coterieStatsBase = remote;
+  }
   coterieState.value = {
     typeName: dirty.has('typeName') ? cur.typeName : ((data.typeName as string) ?? ''),
-    stats: dirty.has('stats') ? cur.stats
-      : ((data.stats as CoterieState['stats']) ?? { Clout: 0, Cohesion: 0, Charm: 0, Claim: 0, Currency: 0 }),
+    stats,
     havenDescription: dirty.has('havenDescription') ? cur.havenDescription : ((data.havenDescription as string) ?? ''),
     havenPositives: dirty.has('havenPositives') ? cur.havenPositives : ((data.havenPositives as string[]) ?? []),
     havenNegatives: dirty.has('havenNegatives') ? cur.havenNegatives : ((data.havenNegatives as string[]) ?? []),
@@ -2028,9 +2073,22 @@ function applyCoterie(data: Record<string, unknown>, dirty: ReadonlySet<CoterieO
     giftQueue,
     diceRolls,
     storytellerUid,
+    stClaimId,
     stKickVotes,
   };
   processGiftQueue();
+}
+
+/* readAt: the doc version the save's transaction read, which a snapshot must be newer than to include the commit */
+function settleStats(flight: NonNullable<typeof statsFlight>, ok: boolean, readAt?: unknown): void {
+  if (statsFlight !== flight) return;
+  statsFlight = null;
+  if (ok && readAt != null) statsAcked = { values: { ...statsAcked?.values, ...flight.sent }, readAt };
+  const cur = coterieState.peek();
+  const held = flight.held ? pinAcked(flight.held.stats, flight.held.at) : null;
+  const r = settleCoterieStats(cur.stats, coterieStatsBase, flight.sent, held, ok);
+  coterieStatsBase = r.base;
+  if (r.stats !== cur.stats) coterieState.value = { ...cur, stats: r.stats };
 }
 
 /* Only gifts the claim transaction removed are added, so none lands twice. A failed claim retries on the next
@@ -2064,10 +2122,11 @@ async function claimGifts(coterieId: string, charId: string): Promise<void> {
       if (!snap.exists()) return;
       const queue: Gift[] = snap.data().giftQueue ?? [];
       won = queue.filter(g => g.toCharacterId === charId);
-      if (won.length) txn.update(ref, { giftQueue: queue.filter(g => g.toCharacterId !== charId), updatedAt: serverTimestamp() });
+      if (won.length) txn.update(ref, { giftQueue: queue.filter(g => g.toCharacterId !== charId), ...wStamp() });
     });
   } catch (err) {
     console.warn('[Gifts] Claim failed; it retries on the next Coterie update or reconnect:', err);
+    void warnIfStaleBuild(err, coterieId);
     return;
   }
   if (won.length === 0) return;
@@ -2122,9 +2181,10 @@ export async function giveItem(itemId: string, toCharacterId: string, amount: nu
       const snap = await txn.get(ref);
       if (!snap.exists()) throw new Error('Coterie not found');
       const queue: Gift[] = snap.data().giftQueue ?? [];
-      txn.update(ref, { giftQueue: [...queue, gift], updatedAt: serverTimestamp() });
+      txn.update(ref, { giftQueue: [...queue, gift], ...wStamp() });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not hand that over right now. Try again?', 'warning');
     return;
   } finally {
@@ -2161,18 +2221,83 @@ export async function relocate(itemId: string, target: string | null): Promise<b
   return withdrawFromHaven(itemId, target);
 }
 
+type HavenStep = (haven: Item[], items: Item[]) => { haven: Item[]; items: Item[] } | null;
+
+/* The Haven and the sheet's items commit in one transaction, the items merged against the server sheet like a push, so a
+   crash between the stores can't duplicate or lose a subtree. Throws for a sheet with no cloud baseline; false on a no-op. */
+async function havenTransfer(coterieId: string, charId: string, step: HavenStep): Promise<boolean> {
+  await getRow(charId);
+  captureActive(charId);
+  const row = rows.get(charId);
+  const atSend = row?.baseline;
+  if (!row || !atSend || pushBlocked(charId) || deletedIds.has(charId)) throw new Error('Sheet not synced');
+  const local = rowState(row).items;
+  const sent = stableJson(local);
+  const revAtSend = itemsRev(charId);
+  const coterieRef = doc(db, 'coteries', coterieId);
+  const charRef = doc(db, 'characters', charId);
+  let written: Item[] | null = null;
+  let readRaw: Record<string, unknown> = {};
+  let reread = false;
+  /* Sheet snapshots wait for the ack, as for a push, so a newer one can't be merged under the older written list */
+  holdParent(charId);
+  try {
+    await runTransaction(db, async (t) => {
+      written = null;
+      const cs = await t.get(coterieRef);
+      const ps = await t.get(charRef);
+      if (!cs.exists() || !ps.exists()) throw new Error('Coterie or sheet missing');
+      readRaw = ps.data();
+      const merged = healItems(mergeKey('items', local, stripMetadata(readRaw).items, atSend.items) as Item[]);
+      const next = step(cs.data().havenItems ?? [], merged);
+      if (!next) return;
+      written = healItems(next.items);
+      t.update(coterieRef, { havenItems: next.haven, ...wStamp() });
+      t.update(charRef, { items: firestoreSafe(written), updatedAt: serverTimestamp() });
+    });
+    if (written) {
+      if (ackItems(charId, written, sent, atSend.items, revAtSend)) settleHeld(charId, readRaw, { items: written });
+      /* A snapshot held since a newer ack is at least that new; with none, only a server read is */
+      else reread = !heldSnapshots.has(charId);
+    }
+  } finally {
+    unholdParent(charId);
+    releaseHeldSnapshot(charId);
+  }
+  if (reread) void rereadParent(charId, false);
+  return !!written;
+}
+
+/* Like ackParent for the items key alone; false when ackItemsKey skips it */
+function ackItems(id: string, written: Item[], sent: string, baselineAtSend: string | undefined, revAtSend: number): boolean {
+  captureActive(id);
+  const rev = itemsRev(id);
+  const ack = (r: IDBCharacterRecord) => ackItemsKey(r.items, r.baseline, written, sent, baselineAtSend, rev, revAtSend);
+  const row = rows.get(id);
+  const acked = !!row && !!ack(row);
+  if (!acked) return false;
+  bumpItemsRev(id);
+  updateRow(id, r => {
+    const x = ack(r);
+    return x ? { ...r, items: healItems(x.items as Item[]), baseline: x.baseline } : null;
+  });
+  const items = rows.get(id)?.items;
+  if (items && activeCharacterId.peek() === id && stableJson(items) !== stableJson(character.peek().items)) {
+    character.value = { ...character.peek(), items };
+  }
+  return acked;
+}
+
 export async function depositToHaven(itemId: string, target: string = HAVEN_ID): Promise<boolean> {
   const coterieId = activeCoterie.value;
-  if (!coterieId) return false;
-  const subtree = collectSubtree(character.value.items, itemId);
-  if (subtree.length === 0) return false;
+  const charId = activeCharacterId.value;
+  if (!coterieId || !charId || !character.value.items.some(i => i.id === itemId)) return false;
 
   try {
-    const ref = doc(db, 'coteries', coterieId);
-    await runTransaction(db, async (txn) => {
-      const snap = await txn.get(ref);
-      if (!snap.exists()) throw new Error('Coterie not found');
-      const haven: Item[] = snap.data().havenItems ?? [];
+    return await havenTransfer(coterieId, charId, (haven, items) => {
+      /* Gone from the merged sheet means another device moved it first */
+      const subtree = collectSubtree(items, itemId);
+      if (subtree.length === 0) return null;
       /* A room deleted mid-deposit falls back to the root instead of orphaning the subtree */
       const root = (target !== HAVEN_ID && !haven.some(i => i.id === target && isContainerItem(i))) ? HAVEN_ID : target;
       const payload: Item[] = subtree.map(it =>
@@ -2182,16 +2307,14 @@ export async function depositToHaven(itemId: string, target: string = HAVEN_ID):
       );
       /* A double-triggered deposit can't duplicate the subtree */
       const existing = new Set(haven.map(i => i.id));
-      const fresh = payload.filter(p => !existing.has(p.id));
-      txn.update(ref, { havenItems: [...haven, ...fresh], updatedAt: serverTimestamp() });
+      const ids = new Set(subtree.map(i => i.id));
+      return { haven: [...haven, ...payload.filter(p => !existing.has(p.id))], items: items.filter(i => !ids.has(i.id)) };
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not reach the Haven right now. Try again?', 'warning');
     return false;
   }
-
-  removeItems(new Set(subtree.map(i => i.id)));
-  return true;
 }
 
 export async function setMyInitiative(value: number | null): Promise<void> {
@@ -2210,9 +2333,11 @@ export async function setMyInitiative(value: number | null): Promise<void> {
       const m = { ...updated[idx] };
       if (value === null) delete m.initiative; else m.initiative = value;
       updated[idx] = m;
-      txn.update(ref, { members: updated, updatedAt: serverTimestamp() });
+      txn.update(ref, { members: updated, ...wStamp() });
     });
-  } catch { /* Low-stakes, silent */ }
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
+  }
 }
 
 /* false when the roll didn't land */
@@ -2224,11 +2349,12 @@ export async function appendCoterieRoll(entry: RollLogEntry, coterieId = activeC
       const snap = await txn.get(ref);
       if (!snap.exists()) return false;
       const rolls: RollLogEntry[] = snap.data().diceRolls ?? [];
-      txn.update(ref, { diceRolls: [entry, ...rolls].slice(0, 50), updatedAt: serverTimestamp() });
+      txn.update(ref, { diceRolls: [entry, ...rolls].slice(0, 50), ...wStamp() });
       return true;
     });
   } catch (err) {
     console.warn('[Dice] Coterie roll write failed:', err);
+    void warnIfStaleBuild(err, coterieId);
     return false;
   }
 }
@@ -2236,40 +2362,30 @@ export async function appendCoterieRoll(entry: RollLogEntry, coterieId = activeC
 /* Idempotent: a stale click finds nothing, so two members can't both grab it */
 export async function withdrawFromHaven(havenItemId: string, target: string | null = null): Promise<boolean> {
   const coterieId = activeCoterie.value;
-  if (!coterieId) return false;
+  const charId = activeCharacterId.value;
+  if (!coterieId || !charId) return false;
 
-  let root = target;
-  if (root !== null && root !== STASH_ID) {
-    const dest = character.value.items.find(i => i.id === root);
-    if (!dest || !isContainerItem(dest)) root = null;
-  }
-
-  const ref = doc(db, 'coteries', coterieId);
-  let taken: Item[] = [];
   try {
-    await runTransaction(db, async (txn) => {
-      taken = []; // reset per attempt: Firestore reruns this callback on retry
-      const snap = await txn.get(ref);
-      if (!snap.exists()) return;
-      const haven: Item[] = snap.data().havenItems ?? [];
+    return await havenTransfer(coterieId, charId, (haven, items) => {
       const subtree = collectSubtree(haven, havenItemId);
-      if (subtree.length === 0) return;
-      taken = subtree;
+      if (subtree.length === 0) return null;
+      let root = target;
+      if (root !== null && root !== STASH_ID) {
+        const dest = items.find(i => i.id === root);
+        if (!dest || !isContainerItem(dest)) root = null;
+      }
       const ids = new Set(subtree.map(i => i.id));
-      txn.update(ref, { havenItems: haven.filter(i => !ids.has(i.id)), updatedAt: serverTimestamp() });
+      const have = new Set(items.map(i => i.id));
+      const payload = subtree
+        .filter(it => !have.has(it.id))
+        .map(it => (it.id === havenItemId ? { ...it, equipped: false, containerId: root } : { ...it, equipped: false }));
+      return { haven: haven.filter(i => !ids.has(i.id)), items: [...items, ...payload] };
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not reach the Haven right now. Try again?', 'warning');
     return false;
   }
-  if (taken.length === 0) return false;
-  const payload = taken.map(it =>
-    it.id === havenItemId
-      ? { ...it, equipped: false, containerId: root }
-      : { ...it, equipped: false },
-  );
-  receiveItems(payload);
-  return true;
 }
 
 /* The subtree follows because children point at the item id */
@@ -2294,10 +2410,11 @@ export async function moveHavenItem(id: string, target: string): Promise<boolean
       moved = true;
       txn.update(ref, {
         havenItems: haven.map(i => i.id === id ? { ...i, containerId: target, equipped: false } : i),
-        updatedAt: serverTimestamp(),
+        ...wStamp(),
       });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not move that Haven item right now. Try again?', 'warning');
     return false;
   }
@@ -2324,9 +2441,10 @@ export async function updateHavenItem(id: string, patch: Partial<Omit<Item, 'id'
       if (!snap.exists()) return;
       const haven: Item[] = snap.data().havenItems ?? [];
       if (strandsHavenContents(haven, id, patch)) { refused = true; return; }
-      txn.update(ref, { havenItems: haven.map(i => (i.id === id ? { ...i, ...patch } : i)), updatedAt: serverTimestamp() });
+      txn.update(ref, { havenItems: haven.map(i => (i.id === id ? { ...i, ...patch } : i)), ...wStamp() });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not update that Haven item right now. Try again?', 'warning');
     return;
   }
@@ -2352,9 +2470,10 @@ export async function removeHavenItem(id: string): Promise<boolean> {
         .filter(i => i.id !== id)
         .map(i => i.containerId === id ? { ...i, containerId: fallback } : i);
       dropped = true;
-      txn.update(ref, { havenItems: next, updatedAt: serverTimestamp() });
+      txn.update(ref, { havenItems: next, ...wStamp() });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not remove that Haven item right now. Try again?', 'warning');
     return false;
   }
@@ -2371,9 +2490,10 @@ export async function adjustHavenItemQty(id: string, delta: number): Promise<voi
       const snap = await txn.get(ref);
       if (!snap.exists()) return;
       const haven: Item[] = snap.data().havenItems ?? [];
-      txn.update(ref, { havenItems: haven.map(i => (i.id === id ? { ...i, qty: Math.max(1, i.qty + delta) } : i)), updatedAt: serverTimestamp() });
+      txn.update(ref, { havenItems: haven.map(i => (i.id === id ? { ...i, qty: Math.max(1, i.qty + delta) } : i)), ...wStamp() });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not update quantity right now. Try again?', 'warning');
   }
 }
@@ -2385,6 +2505,7 @@ let coterieLoadGen = 0;
 let loadingCoterieId: string | null = null;
 /* The last applied server data, so metadata-only snapshots don't re-apply it */
 let lastCoterieJson: string | null = null;
+let lastCoterieData: Record<string, unknown> | null = null;
 
 export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missing' | 'superseded'> {
   const gen = ++coterieLoadGen;
@@ -2395,6 +2516,8 @@ export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missin
   /* Unsaved edits belong to the previous Coterie */
   clearCoterieDirty();
   masqueradeDirty.value = false;
+  statsFlight = null;
+  statsAcked = null;
 
   let snap;
   try {
@@ -2421,8 +2544,10 @@ export async function loadCoterie(coterieId: string): Promise<'loaded' | 'missin
     applyCoterie(data);
   });
   lastCoterieJson = stableJson(data);
+  lastCoterieData = data;
 
   attachCoterieListener(coterieId, gen, false);
+  if (!snap.metadata.fromCache) checkRemoved(coterieId, data);
   return 'loaded';
 }
 
@@ -2436,10 +2561,16 @@ function onCoterieSnapshot(coterieId: string, gen: number, snap: DocumentSnapsho
   if (snap.metadata.hasPendingWrites) return;
   const data = snap.data();
   const json = stableJson(data);
-  /* Unchanged data gets a claim pass too, since a failed claim retries on any snapshot */
-  if (json === lastCoterieJson) { processGiftQueue(); return; }
+  /* Unchanged data gets a claim pass and a detach pass too, since a failed one retries on any snapshot */
+  if (json === lastCoterieJson) {
+    processGiftQueue();
+    if (!snap.metadata.fromCache) checkRemoved(coterieId, data);
+    return;
+  }
   lastCoterieJson = json;
+  lastCoterieData = data;
   applyCoterie(data, coterieDirtyFields.value);
+  checkRemoved(coterieId, data);
 }
 
 let coterieResync: Promise<void> | null = null;
@@ -2495,6 +2626,9 @@ export function stopCoterieListener(gen?: number) {
   coterieLoadGen++;
   loadingCoterieId = null;
   lastCoterieJson = null;
+  lastCoterieData = null;
+  statsFlight = null;
+  statsAcked = null;
   if (coterieUnsub) { coterieUnsub(); coterieUnsub = null; }
   if (coterieListenerRetry) { clearTimeout(coterieListenerRetry); coterieListenerRetry = null; }
   claimGen++;
@@ -2509,30 +2643,52 @@ export async function saveCoterie(): Promise<void> {
   /* One write at a time, rerun once if an edit lands mid-write; overlap double-counts failures */
   if (coterieSaving) { coterieSaveQueued = true; return; }
 
-  /* Dirty fields only, so a stale field never overwrites another client's write; roster, Haven, and rolls use transactions */
+  /* Dirty fields only, so a stale field never overwrites another client's write */
   const dirtyAtWrite = coterieDirtyFields.value;
   const writeClock = masqueradeDirty.value;
   if (dirtyAtWrite.size === 0 && !writeClock) return;
-  coterieSaving = true;
 
   const c = coterieState.value;
   const clockAtWrite = masqueradeClock.value;
-  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-  for (const f of dirtyAtWrite) payload[f] = c[f];
-  if (writeClock) payload.masqueradeClock = clockAtWrite;
+  const fields: Record<string, unknown> = wStamp();
+  const stamp = Object.keys(fields).length;
+  for (const f of dirtyAtWrite) if (f !== 'stats') fields[f] = c[f];
+  /* Per-stat field paths, so the other players' stats stay theirs */
+  const sent = dirtyAtWrite.has('stats') ? changedCoterieStats(c.stats, coterieStatsBase) : {};
+  for (const [k, v] of Object.entries(sent)) fields[`stats.${k}`] = v;
+  if (writeClock) fields.masqueradeClock = clockAtWrite;
+  if (Object.keys(fields).length === stamp) {
+    clearCoterieDirty(['stats']);
+    return;
+  }
+  const flight = Object.keys(sent).length ? { sent, held: null } : null;
+  statsFlight = flight;
+  coterieSaving = true;
+  const ref = doc(db, 'coteries', id);
+  let readAt: unknown;
   try {
-    await setDoc(doc(db, 'coteries', id), payload, { merge: true });
+    /* A transaction, so its read dates the commit for settleStats */
+    await runTransaction(db, async (t) => {
+      const snap = await t.get(ref);
+      if (!snap.exists()) throw new Error('Coterie not found');
+      readAt = snap.data().updatedAt;
+      t.update(ref, fields);
+    });
     coterieSaveFailures = 0;
     if (coterieSaveRetry) { clearTimeout(coterieSaveRetry); coterieSaveRetry = null; }
     /* Only fields unchanged mid-write clear (ref equality; every mutation replaces the object) */
     const now = coterieState.value;
     clearCoterieDirty([...dirtyAtWrite].filter(f => now[f] === c[f]));
     if (writeClock && masqueradeClock.value === clockAtWrite) masqueradeDirty.value = false;
+    if (flight) settleStats(flight, true, readAt);
   } catch (err) {
-    /* A stuck-dirty client ignores snapshots, so give up after repeated failures and let sync recover */
+    if (flight) settleStats(flight, false);
     console.error('[Coterie] saveCoterie failed:', err);
-    if (coterieSaveFailures < MAX_COTERIE_SAVE_RETRIES) {
-      coterieSaveFailures++;
+    void warnIfStaleBuild(err, id);
+    /* Offline only waits; otherwise a stuck-dirty client ignores snapshots, so give up after repeated failures */
+    const offline = !navigator.onLine || errCode(err) === 'unavailable';
+    if (offline || coterieSaveFailures < MAX_COTERIE_SAVE_RETRIES) {
+      if (!offline) coterieSaveFailures++;
       if (!coterieSaveRetry) {
         coterieSaveRetry = setTimeout(() => { coterieSaveRetry = null; saveCoterie(); }, 3000);
       }
@@ -2570,24 +2726,34 @@ export async function createCoterie(initial: Partial<CoterieState> = {}): Promis
   const ref = doc(db, 'coteries', code);
   const defaultClock: Clock = { id: 'masquerade', name: 'The Masquerade', segments: 8, filled: 0 };
 
-  await setDoc(ref, {
-    ...state,
-    masqueradeClock: defaultClock,
-    memberUids: [uid],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
   /* Without the load, the creator never gets live updates */
   const charId = activeCharacterId.value;
+  const sheet = character.value;
   if (charId) associationBusy.add(charId);
   try {
     if (charId) {
       pendCoterie(code);
-      const slug = generateNameSlug(character.value.name);
-      await syncMemberToCoterie(charId, character.value, code, slug, true);
-      await setCharacterCoterie(charId, code);
+      await landCreate(charId);
     }
+    const charRef = charId ? doc(db, 'characters', charId) : null;
+    /* The Coterie, its first roster entry, and the sheet's association commit together */
+    await runTransaction(db, async (t) => {
+      if ((await t.get(ref)).exists()) throw new Error('That Coterie code was just taken. Try again.');
+      if (charRef && !(await t.get(charRef)).exists()) throw new Error(NOT_IN_CLOUD);
+      t.set(ref, {
+        ...state,
+        members: charId ? withRosterEntry([], charId, sheet, generateNameSlug(sheet.name)) : [],
+        masqueradeClock: defaultClock,
+        memberUids: [uid],
+        createdAt: serverTimestamp(),
+        ...wStamp(),
+      });
+      if (charRef) t.update(charRef, { coterieId: code, public: true, updatedAt: serverTimestamp() });
+    }).catch(err => {
+      if (isDenied(err)) throw new Error(STALE_BUILD_MSG);
+      throw err;
+    });
+    if (charId) setRowCoterie(charId, code);
     await loadCoterie(code);
   } catch (err) {
     /* The panel reports no Coterie, so the roster sync must not target it either */
@@ -2600,6 +2766,13 @@ export async function createCoterie(initial: Partial<CoterieState> = {}): Promis
   return code;
 }
 
+const NOT_IN_CLOUD = "This character hasn't reached the cloud yet. Check your connection and try again.";
+
+/* The roster rule reads the sheet's owner from its doc, so a sheet still waiting on its create can't be enrolled yet */
+async function landCreate(charId: string): Promise<void> {
+  if ((await getRow(charId))?.pendingCreate) await requestPush(charId);
+}
+
 export async function joinCoterie(rawCode: string): Promise<void> {
   const uid = auth.currentUser?.uid;
   const charId = activeCharacterId.value;
@@ -2609,24 +2782,37 @@ export async function joinCoterie(rawCode: string): Promise<void> {
 
   const coterieId = rawCode.trim().toUpperCase();
   const ref = doc(db, 'coteries', coterieId);
+  const charRef = doc(db, 'characters', charId);
   associationBusy.add(charId);
   try {
+    await landCreate(charId);
+    const slug = generateNameSlug(state.name);
+    /* The uid, the roster entry, and the sheet's association commit together, so a join can't leave a member with no
+       roster entry. The sheet must be in the cloud, since the roster rule reads its owner. */
     await runTransaction(db, async (txn) => {
       const snap = await txn.get(ref);
       if (!snap.exists()) throw new Error(`No Coterie found with code "${coterieId}"`);
-      const uids: string[] = snap.data().memberUids ?? [];
-      if (!uids.includes(uid)) {
-        txn.update(ref, { memberUids: [...uids, uid], updatedAt: serverTimestamp() });
-      }
+      if (!(await txn.get(charRef)).exists()) throw new Error(NOT_IN_CLOUD);
+      const data = snap.data();
+      const uids: string[] = data.memberUids ?? [];
+      const members: CoterieMember[] = data.members ?? [];
+      if (members.length >= ROSTER_MAX && !members.some(m => m.characterId === charId)) throw new Error(ROSTER_FULL_MSG);
+      txn.update(ref, {
+        memberUids: uids.includes(uid) ? uids : [...uids, uid],
+        members: withRosterEntry(members, charId, state, slug),
+        joinSheet: charId,
+        ...wStamp(),
+      });
+      txn.update(charRef, { coterieId, public: true, updatedAt: serverTimestamp() });
+    }).catch(err => {
+      if (isDenied(err)) throw new Error(STALE_BUILD_MSG);
+      throw err;
     });
+    setRowCoterie(charId, coterieId);
 
     activeCoterie.value = coterieId;
     const result = await loadCoterie(coterieId);
     if (result === 'missing') throw new Error(`No Coterie found with code "${coterieId}"`);
-
-    const slug = generateNameSlug(state.name);
-    await syncMemberToCoterie(charId, state, coterieId, slug, true);
-    await setCharacterCoterie(charId, coterieId);
     /* A sheet load that raced the join resets the context without the association, so load it again */
     if (activeCharacterId.peek() === charId && activeCoterie.peek() !== coterieId) {
       const gen = charLoadGen;
@@ -2645,28 +2831,39 @@ export async function leaveCoterie(): Promise<void> {
   if (!uid || !coterieId || !charId) return;
 
   /* A thrown transaction leaves local state intact for handleLeave to toast */
-  /* Unknown membership keeps the uid (rejoin recovers); queries can't run inside a client transaction */
-  const keepUid = (await ownsOtherMemberCharacter(uid, coterieId, charId)) ?? true;
   const ref = doc(db, 'coteries', coterieId);
   associationBusy.add(charId);
   try {
     /* The roster and the character's association change together, so neither outlives the other */
     await runTransaction(db, async (txn) => {
       const snap = await txn.get(ref);
-      if (snap.exists()) {
-        const uids: string[] = snap.data().memberUids ?? [];
-        if (uids.length <= 1 && !keepUid) {
+      const data = snap.exists() ? snap.data() : null;
+      const members: CoterieMember[] = data?.members ?? [];
+      if (data && !((data.memberUids as string[]) ?? []).includes(uid)) {
+        /* The Storyteller removed this account; a removal cut short leaves this sheet's entry for it to drop */
+        if (members.some(m => m.characterId === charId)) {
+          txn.update(ref, { members: members.filter(m => m.characterId !== charId), ...wStamp() });
+        }
+      } else if (data) {
+        const uids: string[] = data.memberUids ?? [];
+        const keepUid = await ownsOtherRosterSheet(txn, uid, charId, members);
+        const remaining = keepUid ? uids : uids.filter(u => u !== uid);
+        if (remaining.length === 0) {
           txn.delete(ref);
         } else {
-          const members: CoterieMember[] = snap.data().members ?? [];
+          /* The leaver may have been the last holdout, so the remaining votes can clear the seat here */
           txn.update(ref, {
-            memberUids: keepUid ? uids : uids.filter(u => u !== uid),
+            memberUids: remaining,
             members: members.filter(m => m.characterId !== charId),
-            updatedAt: serverTimestamp(),
+            ...kickVoteFields(data.storytellerUid, data.stKickVotes, remaining, uid),
+            ...wStamp(),
           });
         }
       }
       txn.update(doc(db, 'characters', charId), { coterieId: null, public: false, updatedAt: serverTimestamp() });
+    }).catch(err => {
+      if (isDenied(err)) throw new Error(STALE_BUILD_MSG);
+      throw err;
     });
     setRowCoterie(charId, null);
     dropCoterieFromUrl(charId, coterieId);
@@ -2677,14 +2874,67 @@ export async function leaveCoterie(): Promise<void> {
   resetCoterieContext();
   activeStConsent.value = null;
   activeStDeclined.value = null;
+  await revokeAfterLeave(charId, uid);
+}
 
-  /* Leaving revokes consent; the ST can't clear other players' consent, so do our own here.
-     Queued before the write, so a hung or refused revoke retries on the next boot. */
+/* Leaving revokes consent; the ST can't clear other players' consent, so do our own here.
+   Queued before the write, so a hung or refused revoke retries on the next boot. */
+async function revokeAfterLeave(charId: string, uid: string): Promise<void> {
   const entry = queueConsentRevoke(charId, uid);
   const revoked = revokeConsent(charId, entry.at).then(() => { dropConsentRevoke(charId, entry.value); return true; }, () => false);
   if (!await withDeadline(revoked, NETWORK_DEADLINE_MS).catch(() => false)) {
     showToast("Couldn't remove your Storyteller's access yet. Vamp will keep trying.", 'warning');
   }
+}
+
+const detaching = new Set<string>();
+
+/* The Storyteller removed this account: its uid is gone, but only the owner can clear the sheet's association (and drop
+   an entry a removal cut short left), so this client does, and follows it like a leave seen from another device */
+function checkRemoved(coterieId: string, data: Record<string, unknown>): void {
+  const uid = auth.currentUser?.uid;
+  const charId = activeCharacterId.peek();
+  if (!uid || !charId || detaching.has(charId) || associationBusy.has(charId) || deletedIds.has(charId)) return;
+  if (stDashboardActive.peek() || rows.get(charId)?.coterieId !== coterieId) return;
+  if (((data.memberUids as string[]) ?? []).includes(uid)) return;
+  detaching.add(charId);
+  void detachRemoved(charId, coterieId, uid)
+    .catch(err => {
+      console.warn('[CoterieSync] detach after removal failed:', err);
+      void warnIfStaleBuild(err, coterieId, (d, u) => !isMemberOf(d, u));
+    })
+    .finally(() => detaching.delete(charId));
+}
+
+async function detachRemoved(charId: string, coterieId: string, uid: string): Promise<void> {
+  const ref = doc(db, 'characters', charId);
+  let cleared = false;
+  await runTransaction(db, async (txn) => {
+    cleared = false;
+    const snap = await txn.get(ref);
+    if (!snap.exists() || (snap.data().coterieId ?? null) !== coterieId) return;
+    const coterieRef = doc(db, 'coteries', coterieId);
+    const cs = await txn.get(coterieRef);
+    if (cs.exists()) {
+      const data = cs.data();
+      if (((data.memberUids as string[]) ?? []).includes(uid)) return;
+      const members: CoterieMember[] = data.members ?? [];
+      if (members.some(m => m.characterId === charId)) {
+        txn.update(coterieRef, { members: members.filter(m => m.characterId !== charId), ...wStamp() });
+      }
+    }
+    txn.update(ref, { coterieId: null, public: false, updatedAt: serverTimestamp() });
+    cleared = true;
+  });
+  if (!cleared) return;
+  setRowCoterie(charId, null);
+  followAssociation(charId, coterieId, null, true);
+  if (activeCharacterId.peek() === charId) {
+    activeStConsent.value = null;
+    activeStDeclined.value = null;
+  }
+  showToast('The Storyteller removed this character from the Coterie.', 'warning');
+  await revokeAfterLeave(charId, uid);
 }
 
 const REVOKE_KEY_PREFIX = 'vamp-consent-revoke:';
@@ -2716,7 +2966,7 @@ async function revokeConsent(charId: string, queuedAt: number): Promise<void> {
     if (!snap.exists()) return;
     const consent = snap.data().stConsent as StConsent | undefined;
     if (consent && consent.approvedAt > queuedAt) return;
-    txn.update(ref, { stConsent: deleteField(), stDeclined: deleteField(), updatedAt: serverTimestamp() });
+    txn.update(ref, { stConsent: deleteField(), stDeclined: deleteField(), ...consentStamp() });
     cleared = true;
   });
   if (!cleared) return;
@@ -2756,7 +3006,10 @@ function isEmailVerified(): boolean {
   return auth.currentUser?.emailVerified === true;
 }
 
-/* Writes only storytellerUid, never roster or stats */
+export const SEAT_RULES_PENDING = "The server refused the seat change, so this Vamp may be out of date, or the server not ready for it yet. Reload to get the latest Vamp, or try again in a few minutes.";
+
+/* Writes only the seat fields, never roster or stats. The claim id is the server's commit time, so a returning ST can't
+   reuse an old one and every player is asked again; the seat's own holder keeps the current one. */
 export async function claimStoryteller(rawCode: string): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Not authenticated');
@@ -2764,33 +3017,68 @@ export async function claimStoryteller(rawCode: string): Promise<void> {
 
   const code = rawCode.trim().toUpperCase();
   const ref = doc(db, 'coteries', code);
-  const snap = await getDoc(ref);
-  if (!snap.exists()) throw new Error(`No Coterie found with code "${code}"`);
-  const current = (snap.data().storytellerUid as string | null) ?? null;
-  if (current && current !== uid) throw new Error('This Coterie already has a Storyteller.');
-
-  await setDoc(ref, { storytellerUid: uid, updatedAt: serverTimestamp() }, { merge: true });
+  try {
+    await runTransaction(db, async (txn) => {
+      const snap = await txn.get(ref);
+      if (!snap.exists()) throw new Error(`No Coterie found with code "${code}"`);
+      const current = (snap.data().storytellerUid as string | null) ?? null;
+      if (current === uid) return;
+      if (current) throw new Error('This Coterie already has a Storyteller.');
+      txn.update(ref, { storytellerUid: uid, stClaimId: serverTimestamp(), stKickVotes: [], ...wStamp() });
+    });
+  } catch (err) {
+    /* Rules from before claim ids refuse the claim id itself */
+    if (errCode(err) === 'permission-denied') throw new Error(SEAT_RULES_PENDING);
+    throw err;
+  }
 }
 
 /* Clears the seat only while expectedUid holds it, so a stale step-down can't unseat a newer ST.
-   The uid mismatch then invalidates every player's consent. */
+   The cleared seat then invalidates every player's consent. */
 export async function clearStoryteller(rawCode: string, expectedUid = auth.currentUser?.uid): Promise<void> {
   if (!auth.currentUser?.uid || !expectedUid) throw new Error('Not authenticated');
   const ref = doc(db, 'coteries', rawCode.trim().toUpperCase());
-  await runTransaction(db, async (txn) => {
+  const stepDown = (fields: Record<string, unknown>) => runTransaction(db, async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists() || snap.data().storytellerUid !== expectedUid) return;
-    txn.update(ref, { storytellerUid: null, updatedAt: serverTimestamp() });
+    txn.update(ref, { updatedAt: serverTimestamp(), ...fields, storytellerUid: null });
   });
+  try {
+    await stepDown({ stClaimId: null, stKickVotes: [], ...wStamp() });
+  } catch (err) {
+    /* Rules from before claim ids accept only the seat itself, with no stamp; the next claim resets the rest */
+    if (errCode(err) !== 'permission-denied') throw err;
+    await stepDown({}).catch(e => {
+      throw isDenied(e) ? new Error(SEAT_RULES_PENDING) : e;
+    });
+  }
 }
 
-/* stConsent sits outside the autosaved blob; it is the dashboard opt-in and the rules boundary for non-public sheets */
-export async function setStConsent(charId: string, stUid: string): Promise<void> {
+/* The exact Timestamp the rules compare against the seat's stClaimId */
+function claimTimestamp(key: string | null): Timestamp | string | null {
+  const m = key?.match(/^(-?\d+)\.(\d{9})$/);
+  return m ? new Timestamp(Number(m[1]), Number(m[2])) : key;
+}
+
+/* A refusal naming the seat's current claim means the rules expect a newer write protocol */
+async function writeConsent(charId: string, fields: Record<string, unknown>, stUid: string, claimId: unknown): Promise<void> {
+  try {
+    await setDoc(doc(db, 'characters', charId), { ...fields, ...consentStamp() }, { merge: true });
+  } catch (err) {
+    void warnIfStaleBuild(err, rows.get(charId)?.coterieId, d => d.storytellerUid === stUid && sameClaim(d.stClaimId, claimId));
+    throw err;
+  }
+}
+
+/* stConsent sits outside the autosaved blob; it is the dashboard opt-in and the rules boundary for non-public sheets.
+   The rules refuse a consent naming another claim of the seat. */
+export async function setStConsent(charId: string, stUid: string, claimId: unknown): Promise<void> {
   if (!auth.currentUser?.uid) return;
-  const consent: StConsent = { uid: stUid, approvedAt: Date.now() };
+  const consent: StConsent = { uid: stUid, claimId: claimKey(claimId), approvedAt: Date.now() };
+  const stored = { ...consent, claimId: claimTimestamp(consent.claimId ?? null) };
   /* Signal only after the write lands; approving wipes any decline so a rejoin re-prompts.
      The charId guard keeps a slow write off a switched-to character. */
-  await setDoc(doc(db, 'characters', charId), { stConsent: consent, stDeclined: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+  await writeConsent(charId, { stConsent: stored, stDeclined: deleteField() }, stUid, claimId);
   dropConsentRevoke(charId);
   if (activeCharacterId.value === charId) {
     activeStConsent.value = consent;
@@ -2800,13 +3088,14 @@ export async function setStConsent(charId: string, stUid: string): Promise<void>
   patchRow(charId, () => ({ stConsent: consent, stDeclined: null }));
 }
 
-/* No more prompts for this ST; write-then-signal, like setStConsent */
-export async function setStDeclined(charId: string, stUid: string): Promise<void> {
+/* No more prompts for this claim of the seat; write-then-signal, like setStConsent */
+export async function setStDeclined(charId: string, stUid: string, claimId: unknown): Promise<void> {
   if (!auth.currentUser?.uid) return;
-  await setDoc(doc(db, 'characters', charId), { stDeclined: stUid, updatedAt: serverTimestamp() }, { merge: true });
-  if (activeCharacterId.value === charId) activeStDeclined.value = stUid;
+  const declined = declineKey(stUid, claimId);
+  await writeConsent(charId, { stDeclined: declined }, stUid, claimId);
+  if (activeCharacterId.value === charId) activeStDeclined.value = declined;
   await getRow(charId);
-  patchRow(charId, () => ({ stDeclined: stUid }));
+  patchRow(charId, () => ({ stDeclined: declined }));
 }
 
 /* Unanimity is tallied inside the transaction against live memberUids, blocking double-kicks and membership races */
@@ -2821,18 +3110,10 @@ export async function castStKickVote(rescind = false): Promise<void> {
       if (!snap.exists()) return;
       const data = snap.data();
       if (!data.storytellerUid) return;
-      const memberUids: string[] = data.memberUids ?? [];
-      const prior: string[] = data.stKickVotes ?? [];
-      /* Departed members' votes drop at every write */
-      const votes = prior.filter(v => memberUids.includes(v) && v !== uid);
-      if (!rescind) votes.push(uid);
-      if (kickVotePassed(votes, memberUids)) {
-        txn.update(ref, { storytellerUid: null, stKickVotes: [], updatedAt: serverTimestamp() });
-      } else {
-        txn.update(ref, { stKickVotes: votes, updatedAt: serverTimestamp() });
-      }
+      txn.update(ref, { ...kickVoteFields(data.storytellerUid, data.stKickVotes, data.memberUids ?? [], uid, !rescind), ...wStamp() });
     });
-  } catch {
+  } catch (err) {
+    void warnIfStaleBuild(err, coterieId);
     forceToast('Could not record your vote right now. Try again?', 'warning');
   }
 }
@@ -2845,21 +3126,25 @@ export interface StClaimStatus {
   isStoryteller: boolean;
 }
 
-/* Coterie characters are public-readable, so only a stConsent naming this uid counts, not read success */
+/* Coterie characters are public-readable, so only a stConsent naming this uid and the seat's claim counts, not read success */
 export async function getStClaimStatus(rawCode: string): Promise<StClaimStatus | null> {
   const uid = auth.currentUser?.uid;
   if (!uid) return null;
   const code = rawCode.trim().toUpperCase();
   const snap = await getDoc(doc(db, 'coteries', code));
   if (!snap.exists()) return null;
-  const data = snap.data();
-  const members: CoterieMember[] = data.members ?? [];
+  return claimStatusOf(code, snap.data(), uid);
+}
+
+async function claimStatusOf(code: string, data: Record<string, unknown>, uid: string): Promise<StClaimStatus> {
+  const members = (data.members as CoterieMember[] | undefined) ?? [];
   const isStoryteller = (data.storytellerUid ?? null) === uid;
   let consented = 0;
   if (isStoryteller) {
     const reads = await Promise.allSettled(members.map(m => getDoc(doc(db, 'characters', m.characterId))));
     consented = reads.filter(r =>
-      r.status === 'fulfilled' && r.value.exists() && (r.value.data().stConsent as StConsent | undefined)?.uid === uid,
+      r.status === 'fulfilled' && r.value.exists()
+      && consentMatchesSt(r.value.data().stConsent as StConsent | undefined, uid, data.stClaimId),
     ).length;
   }
   return { code, typeName: (data.typeName as string) ?? '', memberCount: members.length, consented, isStoryteller };
@@ -2882,7 +3167,7 @@ export async function readStorytellerGate(rawCode: string): Promise<{
 }
 
 /* Un-consented, missing, or unreadable members get identity only, so no gated data reaches the dashboard */
-function rosterEntryFor(m: CoterieMember, stUid: string, data: Record<string, unknown> | null): StRosterEntry {
+function rosterEntryFor(m: CoterieMember, stUid: string, stClaimId: string | null, data: Record<string, unknown> | null): StRosterEntry {
   const identity = {
     characterId: m.characterId,
     slug: m.slug,
@@ -2894,8 +3179,7 @@ function rosterEntryFor(m: CoterieMember, stUid: string, data: Record<string, un
   };
   const locked: StRosterEntry = { ...identity, consented: false, vitals: null, themeAccent: null, clocks: [], debts: [] };
   if (!data) return locked;
-  const consentUid = (data.stConsent as StConsent | undefined)?.uid;
-  if (!consentMatchesSt(consentUid, stUid)) return locked;
+  if (!consentMatchesSt(data.stConsent as StConsent | undefined, stUid, stClaimId)) return locked;
   const state = stripMetadata(data);
   /* Pair before dropping empties so convictions and Touchstones stay aligned */
   const pairs = state.convictions
@@ -2920,9 +3204,10 @@ function rosterEntryFor(m: CoterieMember, stUid: string, data: Record<string, un
 export function subscribeStRoster(
   members: CoterieMember[],
   stUid: string,
+  stClaimId: string | null,
   onChange: (roster: StRosterEntry[]) => void,
 ): () => void {
-  const entries: StRosterEntry[] = members.map(m => rosterEntryFor(m, stUid, null));
+  const entries: StRosterEntry[] = members.map(m => rosterEntryFor(m, stUid, stClaimId, null));
   const ready = new Set<number>();
   const unsubs: (() => void)[] = [];
   const timers: ReturnType<typeof setTimeout>[] = [];
@@ -2937,11 +3222,11 @@ export function subscribeStRoster(
   const attach = (m: CoterieMember, i: number, retried: boolean) => {
     unsubs[i] = onSnapshot(
       doc(db, 'characters', m.characterId),
-      snap => update(i, rosterEntryFor(m, stUid, snap.exists() ? snap.data() : null)),
+      snap => update(i, rosterEntryFor(m, stUid, stClaimId, snap.exists() ? snap.data() : null)),
       err => {
         console.warn('[ST] roster listener failed for', m.characterId, err);
         unsubs[i]?.();
-        update(i, rosterEntryFor(m, stUid, null));
+        update(i, rosterEntryFor(m, stUid, stClaimId, null));
         if (stopped) return;
         if (errCode(err) === 'permission-denied') resyncCoterie();
         else if (!retried) timers.push(setTimeout(() => { if (!stopped) attach(m, i, true); }, 30_000));
@@ -2957,18 +3242,27 @@ export function subscribeStRoster(
   };
 }
 
-/* The storytellerUid query roams to fresh devices; on failure only the local codes remain */
-export async function loadMyChronicles(localCodes: string[]): Promise<StClaimStatus[]> {
+/* The storytellerUid query roams to fresh devices and its snapshots supply the seated chronicles.
+   Remembered codes are read too unless seatedOnly; on query failure they are all that remains. */
+export async function loadMyChronicles(localCodes: string[], seatedOnly = false): Promise<StClaimStatus[]> {
   const uid = auth.currentUser?.uid;
   if (!uid) return [];
-  const codes = new Set(localCodes.map(c => c.trim().toUpperCase()).filter(Boolean));
+  const pending: Promise<StClaimStatus | null>[] = [];
+  const seated = new Set<string>();
+  let queried = false;
   try {
     const qs = await getDocs(query(collection(db, 'coteries'), where('storytellerUid', '==', uid)));
-    qs.forEach(d => codes.add(d.id));
+    qs.forEach(d => { seated.add(d.id); pending.push(claimStatusOf(d.id, d.data(), uid)); });
+    queried = true;
   } catch (err) {
     console.warn('[ST] chronicles query failed; using remembered codes only:', err);
   }
-  const results = await Promise.allSettled([...codes].map(c => getStClaimStatus(c)));
+  if (!queried || !seatedOnly) {
+    for (const c of new Set(localCodes.map(c => c.trim().toUpperCase()).filter(Boolean))) {
+      if (!seated.has(c)) pending.push(getStClaimStatus(c));
+    }
+  }
+  const results = await Promise.allSettled(pending);
   const out: StClaimStatus[] = [];
   for (const r of results) if (r.status === 'fulfilled' && r.value?.isStoryteller) out.push(r.value);
   return out;

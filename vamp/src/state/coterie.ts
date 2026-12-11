@@ -29,11 +29,13 @@ export interface CoterieState {
   havenPositives: string[];
   havenNegatives: string[];
   members: CoterieMember[];
-  /* Externally owned from here down: written by transaction, applied from every snapshot */
+  /* Externally owned from here down: each written by its own transaction, applied from every snapshot */
   havenItems: Item[];
   giftQueue: Gift[];
   diceRolls: RollLogEntry[];
   storytellerUid: string | null;
+  /* The claim's server time in claimKey form; consents and declines name it, so a re-claimed seat asks again */
+  stClaimId: string | null;
   /* Uids voting to remove the ST */
   stKickVotes: string[];
 }
@@ -50,13 +52,18 @@ export function blankCoterie(): CoterieState {
     giftQueue: [],
     diceRolls: [],
     storytellerUid: null,
+    stClaimId: null,
     stKickVotes: [],
   };
 }
 
 export const coterieState = signal<CoterieState>(blankCoterie());
 
-/* Saved directly, not by transaction */
+/* Mirrors the roster cap in firestore.rules (ownRosterOnly), which can't loop past 16 entries */
+export const ROSTER_MAX = 16;
+export const ROSTER_FULL_MSG = `This Coterie is full: it holds at most ${ROSTER_MAX} characters.`;
+
+/* Saved together by saveCoterie, from the dirty set */
 export type CoterieOwnedField = 'typeName' | 'stats' | 'havenDescription' | 'havenPositives' | 'havenNegatives';
 
 /* A marked field wins over snapshots until its save lands, so edits to different fields can't clobber */
@@ -108,6 +115,42 @@ export function adjustCoterieStat(stat: CoterieStatName, delta: number) {
     stats: { ...coterieState.value.stats, [stat]: next },
   };
   markCoterieDirty('stats');
+}
+
+type CoterieStats = Record<CoterieStatName, number>;
+
+/* Per stat: one this device changed since the last snapshot keeps the local value, the rest take the remote.
+   Returns `local` itself when nothing differs, so the dirty guard's ref check holds. */
+export function mergeCoterieStats(local: CoterieStats, remote: CoterieStats, base: CoterieStats): CoterieStats {
+  const out = { ...local };
+  let same = true;
+  for (const k of Object.keys(remote) as CoterieStatName[]) {
+    if (local[k] !== base[k]) continue;
+    if (out[k] !== remote[k]) { out[k] = remote[k]; same = false; }
+  }
+  return same ? local : out;
+}
+
+/* Only the stats this device changed, so a save can't overwrite another player's edit to a different stat */
+export function changedCoterieStats(local: CoterieStats, base: CoterieStats): Partial<CoterieStats> {
+  const out: Partial<CoterieStats> = {};
+  for (const k of Object.keys(local) as CoterieStatName[]) if (local[k] !== base[k]) out[k] = local[k];
+  return out;
+}
+
+/* A save's end: success makes the sent values the base, then the snapshot held meanwhile merges against it, so an edit
+   made during the save stays pending even when it returns a stat to its old value. Mirrors ackCommit in charSync.ts. */
+export function settleCoterieStats(
+  local: CoterieStats, base: CoterieStats, sent: Partial<CoterieStats>, held: CoterieStats | null, ok: boolean,
+): { stats: CoterieStats; base: CoterieStats } {
+  const acked = ok ? { ...base, ...sent } : base;
+  if (!held) return { stats: local, base: acked };
+  return { stats: mergeCoterieStats(local, held, acked), base: held };
+}
+
+/* A snapshot's stats with the values a save committed laid over them, for a snapshot that may predate the commit */
+export function pinStats(stats: CoterieStats, pinned: Partial<CoterieStats> | null | undefined): CoterieStats {
+  return pinned && Object.keys(pinned).length ? { ...stats, ...pinned } : stats;
 }
 
 export const masqueradeClock = signal<Clock>({

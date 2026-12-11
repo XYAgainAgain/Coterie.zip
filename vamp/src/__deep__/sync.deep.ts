@@ -1,11 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { doc, deleteDoc, getDocFromServer, setDoc, updateDoc, disableNetwork, enableNetwork, serverTimestamp } from 'firebase/firestore';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { doc, deleteDoc, deleteField, getDocFromServer, setDoc, updateDoc, disableNetwork, enableNetwork, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { clearFirestore, closeAll, emulatorDb, loadRules } from './emulator';
 import { makeDevice, waitFor, release, type Device } from './device';
 import currentRules from '../../../firestore.rules?raw';
 import rulesBefore from './fixtures/firestore.before.rules?raw';
 import type { Gift, Item } from '../data/types';
 import type { StRosterEntry } from '../state/stRosterLogic';
+import { claimKey } from '../state/storyteller';
 
 let devices: Device[] = [];
 async function device(uid = 'alice', idb?: Map<string, unknown>, email: string | null = null): Promise<Device> {
@@ -52,6 +53,9 @@ async function sharedSheet(): Promise<{ a: Device; b: Device; id: string }> {
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/* The write stamp every current client sends to Coterie and stState docs */
+const w = () => ({ wAt: serverTimestamp() });
 
 function edit(d: Device, patch: Record<string, unknown>): void {
   d.ch.character.value = { ...d.ch.character.value, ...patch };
@@ -257,7 +261,7 @@ describe('viewer isolation (finding 7)', () => {
 describe('Storyteller consent revoke (finding 9)', () => {
   async function consentedSheet() {
     const { a, id } = await sharedSheet();
-    await a.p.setStConsent(id, 'st-user');
+    await a.p.setStConsent(id, 'st-user', null);
     return { a, id };
   }
 
@@ -284,7 +288,7 @@ describe('Storyteller consent revoke (finding 9)', () => {
     localStorage.setItem(key, `alice|${queuedAt}`);
     const other = emulatorDb('alice');
     a.hooks.insideTxnOnce = async () => {
-      await setDoc(doc(other, 'characters', id), { stConsent: { uid: 'st-user', approvedAt: queuedAt + 1 }, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(other, 'characters', id), { stConsent: { uid: 'st-user', approvedAt: queuedAt + 1 }, consentAt: serverTimestamp(), updatedAt: serverTimestamp() }, { merge: true });
       localStorage.setItem(key, `alice|${queuedAt + 5}`);
     };
     a.p.startAutoSave();
@@ -437,7 +441,7 @@ describe('Coterie cleanup races', () => {
     const { a, id } = await ownSheet();
     const first = await a.p.createCoterie();
     const other = emulatorDb('alice');
-    await setDoc(doc(other, 'coteries', 'FRESH'), { memberUids: ['alice'], members: [] });
+    await setDoc(doc(other, 'coteries', 'FRESH'), { ...w(), memberUids: ['alice'], members: [] });
     a.p.stopOwnCharacterWatch();
     await updateDoc(doc(other, 'characters', id), { coterieId: 'FRESH', public: true });
     await deleteDoc(doc(other, 'coteries', first));
@@ -475,7 +479,7 @@ describe('gift claims', () => {
     const code = await a.p.createCoterie();
     await waitFor(() => b.p.activeCoterie.value === code, 'b to join the context');
     const gift = testGift(id, 'g-won');
-    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { giftQueue: [gift] });
+    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), giftQueue: [gift] });
     await waitFor(() => [a, b].some(d => d.ch.character.value.items.some(i => i.id === gift.id)), 'the gift to land');
     await a.p.flushSave();
     await b.p.flushSave();
@@ -499,7 +503,7 @@ describe('gift claims', () => {
       throw Object.assign(new Error('offline'), { code: 'unavailable' });
     };
     const gift = testGift(id, 'g-retry');
-    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { giftQueue: [gift] });
+    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), giftQueue: [gift] });
     await waitFor(() => refused, 'the claim to fail');
     await sleep(500);
     expect(a.ch.character.value.items.some(i => i.id === gift.id)).toBe(false);
@@ -513,7 +517,7 @@ describe('gift claims', () => {
     const code = await a.p.createCoterie();
     release(a);
     const departed = testGift('departed', 'g-departed');
-    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { giftQueue: [departed], havenItems: [{ ...departed.item, id: 'lamp', name: 'Lamp', containerId: 'haven' }] });
+    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), giftQueue: [departed], havenItems: [{ ...departed.item, id: 'lamp', name: 'Lamp', containerId: 'haven' }] });
     const st = await device('st', undefined, 'st@coterie.invalid');
     await st.p.claimStoryteller(code);
     expect(await st.p.loadCoterie(code)).toBe('loaded');
@@ -527,7 +531,7 @@ describe('gift claims', () => {
   });
 });
 
-describe('two tabs on one IndexedDB (round 5, finding 1)', () => {
+describe('two tabs on one IndexedDB', () => {
   async function twoTabs() {
     const shared = new Map<string, unknown>();
     const a = await device('alice', shared);
@@ -574,7 +578,7 @@ describe('two tabs on one IndexedDB (round 5, finding 1)', () => {
   });
 });
 
-describe('id-keyed arrays across devices (round 5, finding 2)', () => {
+describe('id-keyed arrays across devices', () => {
   it('a gift claimed on one device survives an unsaved inventory edit on the other', async () => {
     const { a, b, id } = await sharedSheet();
     const code = await a.p.createCoterie();
@@ -586,7 +590,7 @@ describe('id-keyed arrays across devices (round 5, finding 2)', () => {
     await waitFor(() => b.ch.character.value.items.some(i => i.id === 'own-knife'), 'b to hold the knife');
     edit(b, { items: b.ch.character.value.items.map(i => (i.id === 'own-knife' ? { ...i, qty: 3 } : i)) });
     const gift = testGift(id, 'g-claimed');
-    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { giftQueue: [gift] });
+    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), giftQueue: [gift] });
     await waitFor(() => a.ch.character.value.items.some(i => i.id === gift.id), 'a to claim the gift');
     await a.p.flushSave();
     await waitFor(() => b.ch.character.value.items.some(i => i.id === gift.id), 'b to merge the gift');
@@ -596,7 +600,7 @@ describe('id-keyed arrays across devices (round 5, finding 2)', () => {
   });
 });
 
-describe('delete races (round 5, findings 3 and 5)', () => {
+describe('delete races', () => {
   it('a delete waits for a create still out and removes it once it lands', async () => {
     const a = await device();
     let land!: () => void;
@@ -660,7 +664,7 @@ describe('delete races (round 5, findings 3 and 5)', () => {
   });
 });
 
-describe('legacy Notebook on the cloud parent (round 5, finding 4)', () => {
+describe('legacy Notebook on the cloud parent', () => {
   const newer = [{ id: 'p1', title: 'Newer', body: 'From the parent' }];
   async function parentNotesSheet(patch: Record<string, unknown> = {}) {
     const { a, id } = await ownSheet();
@@ -688,6 +692,8 @@ describe('legacy Notebook on the cloud parent (round 5, finding 4)', () => {
     const { c, id } = await parentNotesSheet({ notes: mine });
     expect(c.ch.character.value.notes).toEqual(newer);
     expect((await cloudDoc(['characters', id, 'private', 'notes']))?.notes).toEqual(newer);
+    /* The backup delays the migration, so the parent's notes clear in a push after flushSave returns */
+    for (let i = 0; i < 100 && (await cloudDoc(['characters', id]))?.notes; i++) await sleep(100);
     expect(await cloudDoc(['characters', id])).not.toHaveProperty('notes');
     const backups = [...c.prefs.entries()].filter(([k]) => k.startsWith(`recovered:${id}:`));
     expect(backups).toHaveLength(1);
@@ -695,7 +701,7 @@ describe('legacy Notebook on the cloud parent (round 5, finding 4)', () => {
   });
 });
 
-describe('pushes against the server copy (round 6)', () => {
+describe('pushes against the server copy', () => {
   it('an offline inventory add never erases a gift claimed on the other device', async () => {
     const { a, b, id } = await sharedSheet();
     const code = await a.p.createCoterie();
@@ -708,7 +714,7 @@ describe('pushes against the server copy (round 6)', () => {
     void b.p.flushSave();
     await waitFor(() => (b.idb.get(id) as { items: Item[] }).items.some(i => i.id === rope.id), 'the offline add to be stored');
     const gift = testGift(id, 'g-kept');
-    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { giftQueue: [gift] });
+    await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), giftQueue: [gift] });
     await waitFor(() => a.ch.character.value.items.some(i => i.id === gift.id), 'a to claim the gift');
     await a.p.flushSave();
     expect(((await cloudDoc(['characters', id]))?.items as Item[]).map(i => i.id)).toEqual([gift.id]);
@@ -787,7 +793,7 @@ describe('pushes against the server copy (round 6)', () => {
   });
 });
 
-describe('two tabs on one association (round 6)', () => {
+describe('two tabs on one association', () => {
   it("a tab follows the other tab's join and leave, Coterie and URL included", async () => {
     const shared = new Map<string, unknown>();
     const a = await device('alice', shared);
@@ -816,7 +822,7 @@ describe('two tabs on one association (round 6)', () => {
   });
 });
 
-describe('Storyteller roster (round 6)', () => {
+describe('Storyteller roster', () => {
   it('a member leaving never stalls the Storyteller', async () => {
     const { a, id } = await ownSheet();
     const code = await a.p.createCoterie();
@@ -824,11 +830,12 @@ describe('Storyteller roster (round 6)', () => {
     await bob.p.joinCoterie(code);
     const st = await device('st', undefined, 'st@coterie.invalid');
     await st.p.claimStoryteller(code);
-    await a.p.setStConsent(id, 'st');
-    await bob.p.setStConsent(bobId, 'st');
+    const claim = (await cloudDoc(['coteries', code]))?.stClaimId as string;
+    await a.p.setStConsent(id, 'st', claim);
+    await bob.p.setStConsent(bobId, 'st', claim);
     expect(await st.p.loadCoterie(code)).toBe('loaded');
     let roster: StRosterEntry[] = [];
-    const stop = st.p.subscribeStRoster(st.co.coterieState.value.members, 'st', r => { roster = r; });
+    const stop = st.p.subscribeStRoster(st.co.coterieState.value.members, 'st', claim, r => { roster = r; });
     try {
       await waitFor(() => roster.length === 2 && roster.every(e => e.consented), 'both cards');
       await bob.p.leaveCoterie();
@@ -837,10 +844,929 @@ describe('Storyteller roster (round 6)', () => {
       edit(a, { hunger: 3 });
       await a.p.flushSave();
       await waitFor(() => roster.find(e => e.characterId === id)?.vitals?.hunger === 3, "the remaining member's card to update");
-      await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { typeName: 'After' });
+      await updateDoc(doc(emulatorDb('alice'), 'coteries', code), { ...w(), typeName: 'After' });
       await waitFor(() => st.co.coterieState.value.typeName === 'After', 'the Coterie listener to keep running');
     } finally {
       stop();
     }
+  });
+});
+
+const ST_EMAIL = 'st@coterie.invalid';
+
+/* Alice and Bob in one Coterie, each through the app */
+async function table() {
+  const { a, id } = await ownSheet();
+  const code = await a.p.createCoterie();
+  const { a: bob, id: bobId } = await ownSheet('bob', 'Bo');
+  await bob.p.joinCoterie(code);
+  return { a, id, bob, bobId, code };
+}
+
+async function seat(code: string, uid = 'st', email = ST_EMAIL): Promise<Device> {
+  const st = await device(uid, undefined, email);
+  await st.p.claimStoryteller(code);
+  return st;
+}
+
+/* A dashboard doc in an older format, which only the earlier rules accept */
+async function legacyStState(code: string, data: Record<string, unknown>): Promise<void> {
+  await loadRules(rulesBefore);
+  try {
+    await setDoc(doc(emulatorDb('st', { email: ST_EMAIL, email_verified: true }), 'stState', code), data);
+  } finally {
+    await loadRules(currentRules);
+  }
+}
+
+const denied = { code: 'permission-denied' };
+const coterieRef = (uid: string, code: string, email?: string) =>
+  doc(emulatorDb(uid, email ? { email, email_verified: true } : {}), 'coteries', code);
+
+describe('the Storyteller seat and the vote', () => {
+  it('no single member clears the seat, forges votes, or takes the seat unverified', async () => {
+    const { code } = await table();
+    await seat(code);
+    const bob = coterieRef('bob', code);
+    await expect(updateDoc(bob, { ...w(), storytellerUid: null, stClaimId: null })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bob, { ...w(), stClaimId: 'forged' })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bob, { ...w(), stKickVotes: ['alice', 'bob'] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bob, { ...w(), storytellerUid: null, stClaimId: null, stKickVotes: [] })).rejects.toMatchObject(denied);
+    await updateDoc(bob, { ...w(), stKickVotes: ['bob'] });
+    await expect(updateDoc(bob, { ...w(), storytellerUid: 'bob' })).rejects.toMatchObject(denied);
+    await expect(updateDoc(coterieRef('st', code, ST_EMAIL), { ...w(), stKickVotes: [] })).rejects.toMatchObject(denied);
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ storytellerUid: 'st', stKickVotes: ['bob'] });
+
+    const { code: open } = await table();
+    await expect(updateDoc(coterieRef('bob', open), { ...w(), storytellerUid: 'bob', stClaimId: 'x', stKickVotes: [] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(coterieRef('bob', open, 'bob@coterie.invalid'), { ...w(), storytellerUid: 'bob', stKickVotes: [] })).rejects.toMatchObject(denied);
+    await expect(setDoc(doc(emulatorDb('mallory'), 'coteries', 'SEIZE'), { ...w(), memberUids: ['mallory'], storytellerUid: 'mallory' })).rejects.toMatchObject(denied);
+  });
+
+  it('the unanimous vote clears the seat and its claim', async () => {
+    const { a, bob, code } = await table();
+    await seat(code);
+    await a.p.castStKickVote();
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ storytellerUid: 'st', stKickVotes: ['alice'] });
+    await waitFor(() => bob.co.coterieState.value.stKickVotes.length === 1, 'bob to see the vote');
+    await bob.p.castStKickVote();
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ storytellerUid: null, stClaimId: null, stKickVotes: [] });
+  });
+
+  it('a leave by the last holdout completes the vote', async () => {
+    const { a, bob, code } = await table();
+    await seat(code);
+    await a.p.castStKickVote();
+    await bob.p.leaveCoterie();
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ storytellerUid: null, stClaimId: null, memberUids: ['alice'] });
+  });
+
+  it('a re-claimed seat starts with no consent: the old one stops granting read, stops counting, and is refused', async () => {
+    const { a, id, code } = await table();
+    const st = await seat(code);
+    await waitFor(() => a.co.coterieState.value.stClaimId !== null, 'alice to see the claim');
+    const first = a.co.coterieState.value.stClaimId;
+    const firstStamp = (await cloudDoc(['coteries', code]))?.stClaimId;
+    expect(claimKey(firstStamp)).toBe(first);
+    await a.p.setStConsent(id, 'st', first);
+    await updateDoc(doc(emulatorDb('alice'), 'characters', id), { public: false });
+    const stDb = emulatorDb('st', { email: ST_EMAIL, email_verified: true });
+    expect((await getDocFromServer(doc(stDb, 'characters', id))).exists()).toBe(true);
+    expect((await st.p.getStClaimStatus(code))?.consented).toBe(1);
+
+    await st.p.clearStoryteller(code);
+    const stRef = coterieRef('st', code, ST_EMAIL);
+    await expect(updateDoc(stRef, { ...w(), storytellerUid: 'st', stClaimId: firstStamp, stKickVotes: [] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(stRef, { ...w(), storytellerUid: 'st', stClaimId: 'mine', stKickVotes: [] })).rejects.toMatchObject(denied);
+    await st.p.claimStoryteller(code);
+    const second = claimKey((await cloudDoc(['coteries', code]))?.stClaimId);
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+    await expect(getDocFromServer(doc(stDb, 'characters', id))).rejects.toMatchObject(denied);
+    expect((await st.p.getStClaimStatus(code))?.consented).toBe(0);
+    await waitFor(() => a.co.coterieState.value.stClaimId === second, 'alice to see the new claim');
+    await expect(a.p.setStConsent(id, 'st', first)).rejects.toMatchObject(denied);
+    await a.p.setStDeclined(id, 'st', second);
+    await a.p.setStConsent(id, 'st', second);
+    expect((await getDocFromServer(doc(stDb, 'characters', id))).exists()).toBe(true);
+  });
+});
+
+describe('Coterie membership is the Storyteller\'s', () => {
+  it("a member can't remove another member's uid or edit another's roster entry", async () => {
+    const { bobId, code } = await table();
+    const alice = coterieRef('alice', code);
+    await expect(updateDoc(alice, { ...w(), memberUids: ['alice'] })).rejects.toMatchObject(denied);
+    const members = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    await expect(updateDoc(alice, { ...w(), members: members.filter(m => m.characterId !== bobId) })).rejects.toMatchObject(denied);
+    await expect(updateDoc(alice, { ...w(), members: members.map(m => (m.characterId === bobId ? { ...m, name: 'Mud' } : m)) })).rejects.toMatchObject(denied);
+    await expect(updateDoc(alice, { ...w(), members: [...members, { ...members[0], characterId: bobId, name: 'Fake' }] })).rejects.toMatchObject(denied);
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ memberUids: ['alice', 'bob'], members });
+  });
+
+  it('join and leave still work with no Storyteller and with one', async () => {
+    const { code } = await table();
+    const { a: carol, id: carolId } = await ownSheet('carol', 'Cara');
+    await carol.p.joinCoterie(code);
+    let cot = await cloudDoc(['coteries', code]);
+    expect(cot?.memberUids).toContain('carol');
+    expect((cot?.members as Array<{ characterId: string }>).some(m => m.characterId === carolId)).toBe(true);
+    await carol.p.leaveCoterie();
+    cot = await cloudDoc(['coteries', code]);
+    expect(cot?.memberUids).not.toContain('carol');
+    await seat(code);
+    await carol.p.loadCharacter(carolId);
+    await carol.p.joinCoterie(code);
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toContain('carol');
+    await carol.p.leaveCoterie();
+    expect((await cloudDoc(['coteries', code]))?.memberUids).not.toContain('carol');
+  });
+
+  it('the Storyteller removes a member, and the removed sheet detaches', async () => {
+    const { bob, bobId, code } = await table();
+    const st = await seat(code);
+    expect(await st.p.loadCoterie(code)).toBe('loaded');
+    st.sts.stLiveCode.value = code;
+    window.location.pathname = `/vamp/${code}/bo`;
+    expect(await st.st.stRemoveMember(bobId, 'Bo')).toBe(true);
+    const cot = await cloudDoc(['coteries', code]);
+    expect(cot?.memberUids).toEqual(['alice']);
+    expect((cot?.members as Array<{ characterId: string }>).map(m => m.characterId)).not.toContain(bobId);
+    await waitFor(() => bob.p.activeCoterie.value === null, 'bob to leave the context');
+    await waitFor(() => (bob.idb.get(bobId) as { coterieId: string | null }).coterieId === null, 'the association to drop');
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: null, public: false });
+    expect(bob.toastText()).toContain('The Storyteller removed this character from the Coterie.');
+    expect(window.location.pathname).toBe(`/vamp/${bobId}`);
+  });
+
+  it("members' shared writes still land: roster, stats, Haven, Clock, gifts, dice, initiative", async () => {
+    const { a, id, bob, bobId, code } = await table();
+    a.p.startAutoSave();
+    edit(a, { hunger: 3 });
+    await a.p.flushSave();
+    await waitFor(() => bob.co.coterieState.value.members.find(m => m.characterId === id)?.hunger === 3, 'the roster summary');
+    a.co.adjustCoterieStat('Clout', 1);
+    a.co.fillMasquerade();
+    a.p.flushCoterieSave();
+    await a.p.setMyInitiative(7);
+    const knife = { ...testGift(id, 'x').item, id: 'knife' };
+    const lamp = { ...testGift(id, 'x').item, id: 'lamp', name: 'Lamp' };
+    edit(a, { items: [knife, lamp] });
+    await a.p.flushSave();
+    expect(await a.p.depositToHaven('lamp')).toBe(true);
+    await a.p.giveItem('knife', bobId, 1);
+    expect(await a.p.appendCoterieRoll({ id: 'r1' } as never)).toBe(true);
+    const cot = await cloudWhen(['coteries', code], c => (c?.stats as { Clout: number })?.Clout === 1);
+    expect(cot).toMatchObject({ stats: { Clout: 1 }, masqueradeClock: { filled: 1 } });
+    expect((cot?.members as Array<{ characterId: string; initiative?: number }>).find(m => m.characterId === id)?.initiative).toBe(7);
+    expect((cot?.havenItems as Item[]).map(i => i.id)).toEqual(['lamp']);
+    await waitFor(() => bob.ch.character.value.items.some(i => i.name === 'Knife'), 'bob to claim the gift');
+    expect((cot?.diceRolls as Array<{ id: string }>)[0].id).toBe('r1');
+  });
+});
+
+describe('leftovers', () => {
+  it('two players editing different Coterie stats keep both', async () => {
+    const { a, bob, code } = await table();
+    a.co.adjustCoterieStat('Clout', 2);
+    bob.co.adjustCoterieStat('Charm', -1);
+    a.p.flushCoterieSave();
+    bob.p.flushCoterieSave();
+    const cot = await cloudWhen(['coteries', code], c => {
+      const s = c?.stats as Record<string, number> | undefined;
+      return s?.Clout === 2 && s?.Charm === -1;
+    });
+    expect(cot?.stats).toMatchObject({ Clout: 2, Charm: -1 });
+    await waitFor(() => a.co.coterieState.value.stats.Charm === -1 && bob.co.coterieState.value.stats.Clout === 2, 'both to converge');
+  });
+
+  it('a Haven deposit and withdraw move the item in both stores at once, and a lost answer still lands once', async () => {
+    const { a, id, code } = await table();
+    const lamp = { ...testGift(id, 'x').item, id: 'lamp', name: 'Lamp' };
+    edit(a, { items: [lamp] });
+    await a.p.flushSave();
+    expect(await a.p.depositToHaven('lamp')).toBe(true);
+    expect(((await cloudDoc(['characters', id]))?.items as Item[]).map(i => i.id)).toEqual([]);
+    expect(((await cloudDoc(['coteries', code]))?.havenItems as Item[]).map(i => i.id)).toEqual(['lamp']);
+    expect(a.ch.character.value.items).toEqual([]);
+
+    a.hooks.afterTxnOnce = async () => { throw Object.assign(new Error('lost'), { code: 'unavailable' }); };
+    expect(await a.p.withdrawFromHaven('lamp')).toBe(false);
+    expect(((await cloudDoc(['characters', id]))?.items as Item[]).map(i => i.id)).toEqual(['lamp']);
+    expect(((await cloudDoc(['coteries', code]))?.havenItems as Item[])).toEqual([]);
+    await waitFor(() => a.ch.character.value.items.some(i => i.id === 'lamp'), 'the sheet to take the landed withdraw');
+    await a.p.flushSave();
+    expect(((await cloudDoc(['characters', id]))?.items as Item[]).filter(i => i.id === 'lamp')).toHaveLength(1);
+  });
+});
+
+describe('stState on two devices', () => {
+  async function twoDashboards() {
+    const { code } = await table();
+    const s1 = await seat(code);
+    const s2 = await device('st', undefined, ST_EMAIL);
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    expect(await s2.sts.loadStState(code)).toBe('loaded');
+    s1.sts.seedStDefaults();
+    await s1.sts.flushStState();
+    await waitFor(() => s2.sts.stState.value.layout.length > 0, 'the seeded layout to reach the second device');
+    return { s1, s2, code };
+  }
+  const tileIds = (s: { layout: Array<{ id: string }> }) => s.layout.map(t => t.id);
+
+  it('different notes and tiles on each device both survive', async () => {
+    const { s1, s2, code } = await twoDashboards();
+    const n1 = s1.sts.addStNote();
+    const n2 = s2.sts.addStNote();
+    s1.sts.updateStNote(n1, 'one');
+    s2.sts.updateStNote(n2, 'two');
+    await s1.sts.flushStState();
+    await s2.sts.flushStState();
+    const cloud = await cloudDoc(['stState', code], 'st', emulatorDb('st', { email: ST_EMAIL, email_verified: true }));
+    expect((cloud?.notes as Array<{ id: string }>).map(n => n.id)).toEqual(expect.arrayContaining([n1, n2]));
+    expect(tileIds(cloud as never)).toEqual(expect.arrayContaining([`notes:${n1}`, `notes:${n2}`]));
+    for (const d of [s1, s2]) {
+      await waitFor(() => [n1, n2].every(n => d.sts.stState.value.notes.some(x => x.id === n)), 'both notes on each device');
+      expect(tileIds(d.sts.stState.value)).toEqual(expect.arrayContaining([`notes:${n1}`, `notes:${n2}`]));
+    }
+  });
+
+  it('the same field takes the last push', async () => {
+    const { s1, s2, code } = await twoDashboards();
+    s1.sts.setStRollMode('secret');
+    s2.sts.setStRollMode('hidden');
+    await s1.sts.flushStState();
+    await s2.sts.flushStState();
+    const cloud = await cloudDoc(['stState', code], 'st', emulatorDb('st', { email: ST_EMAIL, email_verified: true }));
+    expect(cloud?.stRollMode).toBe('hidden');
+    await waitFor(() => s1.sts.stState.value.stRollMode === 'hidden', 'the first device to converge');
+  });
+
+  it('a note open in an editor survives a remote delete', async () => {
+    const { s1, s2 } = await twoDashboards();
+    const n = s1.sts.addStNote();
+    await s1.sts.flushStState();
+    await waitFor(() => s2.sts.stState.value.notes.some(x => x.id === n), 'the note to reach the second device');
+    s1.sts.setStNoteEditing(n, true);
+    s2.sts.removeStNote(n);
+    await s2.sts.flushStState();
+    await sleep(1000);
+    expect(s1.sts.stState.value.notes.some(x => x.id === n)).toBe(true);
+    s1.sts.updateStNote(n, 'draft');
+    s1.sts.setStNoteEditing(n, false);
+    await s1.sts.flushStState();
+    await waitFor(() => s2.sts.stState.value.notes.find(x => x.id === n)?.text === 'draft', 'the draft to land');
+  });
+});
+
+describe('the dashboard belongs to the Storyteller who wrote it', () => {
+  const ST2_EMAIL = 'st2@coterie.invalid';
+  const stDb = () => emulatorDb('st', { email: ST_EMAIL, email_verified: true });
+  const st2Db = () => emulatorDb('st2', { email: ST2_EMAIL, email_verified: true });
+  const noteTexts = (d: Device) => d.sts.stState.value.notes.map(n => n.text);
+
+  it("a new Storyteller can't read the last one's dashboard and starts blank; the last one gets theirs back only if it was never replaced", async () => {
+    const { code } = await table();
+    const a = await seat(code);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    a.sts.seedStDefaults();
+    a.sts.updateStNote(a.sts.stState.value.notes[0].id, 'secret');
+    await a.sts.flushStState();
+    expect((await cloudDoc(['stState', code], 'st', stDb()))?.ownerUid).toBe('st');
+    await a.p.clearStoryteller(code);
+    expect(await a.sts.loadStState(code)).toBe('denied');
+
+    const b = await seat(code, 'st2', ST2_EMAIL);
+    const ref = doc(st2Db(), 'stState', code);
+    await expect(getDocFromServer(ref)).rejects.toMatchObject(denied);
+    await expect(setDoc(ref, { ...w(), ownerUid: 'st2' }, { merge: true })).rejects.toMatchObject(denied);
+    await expect(updateDoc(ref, { ...w(), ownerUid: 'st2', notes: [] })).rejects.toMatchObject(denied);
+    for (const other of [emulatorDb('bob'), emulatorDb('alice', { email: 'a@coterie.invalid', email_verified: true }), stDb()]) {
+      await expect(getDocFromServer(doc(other, 'stState', code))).rejects.toMatchObject(denied);
+      await expect(deleteDoc(doc(other, 'stState', code))).rejects.toMatchObject(denied);
+    }
+
+    /* The new Storyteller never opened the dashboard, so the old one's doc is still there */
+    await b.p.clearStoryteller(code);
+    await a.p.claimStoryteller(code);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    expect(noteTexts(a)).toEqual(['secret']);
+    await a.p.clearStoryteller(code);
+
+    await b.p.claimStoryteller(code);
+    expect(await b.sts.loadStState(code)).toBe('loaded');
+    expect(b.sts.stState.value.notes).toEqual([]);
+    expect(b.sts.stState.value.layout).toEqual([]);
+    expect(b.sts.stDocExisted.value).toBe(false);
+    b.sts.seedStDefaults();
+    b.sts.updateStNote(b.sts.stState.value.notes[0].id, 'mine');
+    await b.sts.flushStState();
+    expect(await cloudDoc(['stState', code], 'st2', st2Db())).toMatchObject({ ownerUid: 'st2', notes: [{ text: 'mine' }] });
+    await expect(deleteDoc(ref)).rejects.toMatchObject(denied);
+
+    await b.p.clearStoryteller(code);
+    await a.p.claimStoryteller(code);
+    await expect(getDocFromServer(doc(stDb(), 'stState', code))).rejects.toMatchObject(denied);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    expect(a.sts.stState.value.notes).toEqual([]);
+    expect(a.sts.stDocExisted.value).toBe(false);
+  });
+
+  it('a doc without ownerUid belongs to nobody, so the seated Storyteller clears it unread and starts blank', async () => {
+    const { code } = await table();
+    const a = await seat(code);
+    await legacyStState(code, { gridVersion: 2, layout: [], notes: [{ id: 'n', text: 'old' }], updatedAt: serverTimestamp() });
+    await expect(getDocFromServer(doc(stDb(), 'stState', code))).rejects.toMatchObject(denied);
+    await expect(deleteDoc(doc(emulatorDb('bob'), 'stState', code))).rejects.toMatchObject(denied);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    expect(a.sts.stState.value.notes).toEqual([]);
+    expect(a.sts.stDocExisted.value).toBe(false);
+    a.sts.seedStDefaults();
+    a.sts.setStRollMode('secret');
+    await a.sts.flushStState();
+    expect(await cloudDoc(['stState', code], 'st', stDb())).toMatchObject({ ownerUid: 'st', stRollMode: 'secret' });
+  });
+
+  it('a sign-in to another account stops a queued save and resets the dashboard', async () => {
+    const { code } = await table();
+    const a = await seat(code);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    a.sts.seedStDefaults();
+    const id = a.sts.stState.value.notes[0].id;
+    a.sts.updateStNote(id, 'mine');
+    await a.sts.flushStState();
+    const saved = await cloudDoc(['stState', code], 'st', stDb());
+    const other = { uid: 'st2', email: ST2_EMAIL, emailVerified: true, isAnonymous: false };
+
+    a.sts.updateStNote(id, 'unsaved');
+    a.hooks.beforeTxn = async () => { a.auth.currentUser = other; a.hooks.beforeTxn = undefined; };
+    const txns = a.txns;
+    await a.sts.flushStState();
+    expect(a.txns).toBe(txns + 1);
+    expect(await cloudDoc(['stState', code], 'st', stDb())).toEqual(saved);
+
+    a.sts.updateStNote(id, 'later');
+    await a.sts.flushStState();
+    expect(a.txns).toBe(txns + 1);
+    expect(a.sts.activeStCode.value).toBeNull();
+    expect(a.sts.stState.value.notes).toEqual([]);
+    expect(await cloudDoc(['stState', code], 'st', stDb())).toEqual(saved);
+  });
+
+  it('a listener denied across a quick step-down and re-claim re-reads once and hears the other device again', async () => {
+    const { code } = await table();
+    const a = await seat(code);
+    expect(await a.sts.loadStState(code)).toBe('loaded');
+    a.sts.seedStDefaults();
+    const id = a.sts.stState.value.notes[0].id;
+    a.sts.updateStNote(id, 'one');
+    await a.sts.flushStState();
+    const path = `stState/${code}`;
+    const heard = () => a.snapshots.filter(s => s.path === path).length;
+
+    await a.p.clearStoryteller(code);
+    await a.p.claimStoryteller(code);
+    const before = heard();
+    a.failListener(path);
+    await waitFor(() => heard() > before, 'the listener to re-attach');
+
+    const b = await device('st', undefined, ST_EMAIL);
+    expect(await b.sts.loadStState(code)).toBe('loaded');
+    b.sts.updateStNote(id, 'two');
+    await b.sts.flushStState();
+    await waitFor(() => noteTexts(a)[0] === 'two', "the other device's edit");
+
+    a.failListener(path);
+    const after = heard();
+    await a.sts.recoverStListener();
+    await sleep(300);
+    expect(heard()).toBe(after);
+  });
+});
+
+describe('the Storyteller keeps out of membership', () => {
+  it("the Storyteller's roster writes drop only leaving owners' entries and change only initiative", async () => {
+    const { id, bobId, code } = await table();
+    await setDoc(doc(emulatorDb('carol'), 'characters', 'carols'), { name: 'Cara', ownerId: 'carol', schemaVersion: 2, createdAt: serverTimestamp() });
+    await seat(code);
+    const st = coterieRef('st', code, ST_EMAIL);
+    const members = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    const alien = { ...members[0], characterId: 'carols', name: 'Cara' };
+    await expect(updateDoc(st, { ...w(), members: [...members, alien] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(st, { ...w(), members: members.map(m => (m.characterId === bobId ? { ...m, name: 'Mud' } : m)) })).rejects.toMatchObject(denied);
+    await expect(updateDoc(st, { ...w(), members: [] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(st, { ...w(), members: members.filter(m => m.characterId !== bobId) })).rejects.toMatchObject(denied);
+    await expect(updateDoc(st, { ...w(), memberUids: [], members: [] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(st, { ...w(), memberUids: ['alice', 'bob', 'carol'] })).rejects.toMatchObject(denied);
+    await updateDoc(st, { ...w(), members: members.map(m => (m.characterId === id ? { ...m, initiative: 9 } : m)) });
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob']);
+  });
+
+  it('a removal larger than one write allows still takes every sheet the account owns', async () => {
+    const { bobId, code } = await table();
+    const bobDb = emulatorDb('bob');
+    const base = ((await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>).find(m => m.characterId === bobId)!;
+    for (let i = 0; i < 5; i++) {
+      await setDoc(doc(bobDb, 'characters', `bob${i}`), { name: `Bo ${i}`, ownerId: 'bob', schemaVersion: 2, createdAt: serverTimestamp(), coterieId: code, public: true });
+      const now = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+      await updateDoc(doc(bobDb, 'coteries', code), { ...w(), members: [...now, { ...base, characterId: `bob${i}`, slug: `bo-${i}` }] });
+    }
+    const st = await seat(code);
+    expect(await st.p.loadCoterie(code)).toBe('loaded');
+    st.sts.stLiveCode.value = code;
+    expect(await st.st.stRemoveMember(bobId, 'Bo')).toBe(true);
+    const cot = await cloudDoc(['coteries', code]);
+    expect(cot?.memberUids).toEqual(['alice']);
+    expect((cot?.members as Array<{ characterId: string }>).map(m => m.characterId)).toHaveLength(1);
+  });
+});
+
+describe('valid membership states', () => {
+  it('a create names only its maker, with an empty or own roster and no votes', async () => {
+    const { a, id } = await ownSheet();
+    const db = emulatorDb('alice');
+    const entry = { characterId: id, slug: 'ana', name: 'Ana' };
+    await expect(setDoc(doc(db, 'coteries', 'C1'), { ...w(), memberUids: ['alice', 'bob'], members: [] })).rejects.toMatchObject(denied);
+    await expect(setDoc(doc(db, 'coteries', 'C2'), { ...w(), memberUids: ['alice'], members: [], stKickVotes: ['alice'] })).rejects.toMatchObject(denied);
+    await expect(setDoc(doc(db, 'coteries', 'C3'), { ...w(), memberUids: ['alice'], members: [{ ...entry, characterId: 'nobody' }] })).rejects.toMatchObject(denied);
+    await expect(setDoc(doc(db, 'coteries', 'C4'), { ...w(), memberUids: ['alice'], members: [entry, entry] })).rejects.toMatchObject(denied);
+    await setDoc(doc(db, 'coteries', 'C5'), { ...w(), memberUids: ['alice'], members: [entry] });
+    await setDoc(doc(db, 'coteries', 'C6'), { ...w(), memberUids: ['alice'], members: [] });
+    expect(await a.p.createCoterie()).toEqual(expect.any(String));
+  });
+
+  it('an update never lists a uid or a sheet twice, and the final vote adds no one', async () => {
+    const { bobId, code } = await table();
+    await seat(code);
+    const bob = coterieRef('bob', code);
+    const members = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    const mine = members.find(m => m.characterId === bobId)!;
+    await expect(updateDoc(bob, { ...w(), memberUids: ['alice', 'bob', 'bob'] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bob, { ...w(), members: [...members, mine] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bob, { ...w(), members: [...members, { ...mine, name: 'Bo Again' }] })).rejects.toMatchObject(denied);
+    await updateDoc(bob, { ...w(), stKickVotes: ['bob'] });
+    await expect(updateDoc(coterieRef('alice', code), { ...w(),
+      memberUids: ['alice', 'bob', 'mallory'], storytellerUid: null, stClaimId: null, stKickVotes: [],
+    })).rejects.toMatchObject(denied);
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ memberUids: ['alice', 'bob'], storytellerUid: 'st' });
+  });
+
+  it('a join commits the uid, the roster entry, and the association together, or none of them', async () => {
+    const { code } = await table();
+    const { a: carol, id: carolId } = await ownSheet('carol', 'Cara');
+    carol.p.stopOwnCharacterWatch();
+    await deleteDoc(doc(emulatorDb('carol'), 'characters', carolId));
+    await expect(carol.p.joinCoterie(code)).rejects.toThrow("hasn't reached the cloud");
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob']);
+
+    const { a: dee, id: deeId } = await ownSheet('dee', 'Dee');
+    await dee.p.joinCoterie(code);
+    const cot = await cloudDoc(['coteries', code]);
+    expect(cot?.memberUids).toContain('dee');
+    expect((cot?.members as Array<{ characterId: string }>).some(m => m.characterId === deeId)).toBe(true);
+    expect(await cloudDoc(['characters', deeId], 'dee')).toMatchObject({ coterieId: code, public: true });
+  });
+});
+
+describe('a removed sheet whose detach failed', () => {
+  async function removedWithFailedDetach() {
+    const { bob, bobId, code } = await table();
+    const st = await seat(code);
+    expect(await st.p.loadCoterie(code)).toBe('loaded');
+    st.sts.stLiveCode.value = code;
+    let failed = false;
+    bob.hooks.beforeTxn = async () => {
+      if (failed) return;
+      failed = true;
+      throw Object.assign(new Error('lost'), { code: 'unavailable' });
+    };
+    expect(await st.st.stRemoveMember(bobId, 'Bo')).toBe(true);
+    await waitFor(() => failed, 'the detach to fail');
+    await sleep(300);
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: code });
+    return { bob, bobId, code };
+  }
+
+  it('retries on reconnect', async () => {
+    const { bob, bobId } = await removedWithFailedDetach();
+    bob.p.startAutoSave();
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => bob.p.activeCoterie.value === null, 'bob to leave the context');
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: null, public: false });
+  });
+
+  it('a leave still finishes, writing only the sheet', async () => {
+    const { bob, bobId, code } = await removedWithFailedDetach();
+    await bob.p.leaveCoterie();
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: null, public: false });
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice']);
+  });
+});
+
+describe('consent and the dashboard protocol across versions', () => {
+  it("an older client's consent and decline are refused, a current consent naming no claim fits a seat from before claim ids, and any revoke lands", async () => {
+    const { a, id, code } = await table();
+    const sheet = doc(emulatorDb('alice'), 'characters', id);
+    /* The previous client's setStConsent and setStDeclined writes */
+    const oldConsent = () => setDoc(sheet, { stConsent: { uid: 'st', approvedAt: Date.now() }, stDeclined: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+    const oldDecline = () => setDoc(sheet, { stDeclined: 'st', updatedAt: serverTimestamp() }, { merge: true });
+    await loadRules(rulesBefore);
+    try {
+      await updateDoc(coterieRef('st', code, ST_EMAIL), { storytellerUid: 'st' });
+    } finally {
+      await loadRules(currentRules);
+    }
+    await expect(oldConsent()).rejects.toMatchObject(denied);
+    await expect(oldDecline()).rejects.toMatchObject(denied);
+    await a.p.setStConsent(id, 'st', null);
+    expect((await cloudDoc(['characters', id]))?.stConsent).toMatchObject({ uid: 'st' });
+    await expect(oldConsent()).rejects.toMatchObject(denied);
+    await expect(oldDecline()).rejects.toMatchObject(denied);
+    await expect(setDoc(sheet, { stDeclined: 'st', consentAt: Timestamp.now() }, { merge: true })).rejects.toMatchObject(denied);
+    await setDoc(sheet, { stConsent: deleteField(), stDeclined: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(sheet, { hunger: 2 }, { merge: true });
+    expect((await cloudDoc(['characters', id]))?.stConsent).toBeUndefined();
+  });
+
+  it('under the rules before claim ids, a join and leave work, a claim fails with a clear message, and a step-down and removal degrade', async () => {
+    const { bobId, code } = await table();
+    const { a: carol } = await ownSheet('carol', 'Cara');
+    const st = await device('st', undefined, ST_EMAIL);
+    await loadRules(rulesBefore);
+    try {
+      await carol.p.joinCoterie(code);
+      expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob', 'carol']);
+      await carol.p.leaveCoterie();
+      expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob']);
+      await expect(st.p.claimStoryteller(code)).rejects.toThrow(st.p.SEAT_RULES_PENDING);
+      expect((await cloudDoc(['coteries', code]))?.storytellerUid ?? null).toBeNull();
+      await updateDoc(coterieRef('st', code, ST_EMAIL), { storytellerUid: 'st' });
+      expect(await st.p.loadCoterie(code)).toBe('loaded');
+      st.sts.stLiveCode.value = code;
+      expect(await st.st.stRemoveMember(bobId, 'Bo')).toBe(false);
+      await waitFor(() => st.toastText().some(t => t.includes('Reload to get the latest Vamp')), 'the denial toast');
+      await st.p.clearStoryteller(code);
+      expect((await cloudDoc(['coteries', code]))?.storytellerUid).toBeNull();
+    } finally {
+      await loadRules(currentRules);
+    }
+  });
+
+  it("an older dashboard's merge save is refused once a current one wrote, and a refused current one says to reload", async () => {
+    const { code } = await table();
+    const s1 = await seat(code);
+    const stDb = emulatorDb('st', { email: ST_EMAIL, email_verified: true });
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    s1.sts.seedStDefaults();
+    await s1.sts.flushStState();
+    expect((await cloudDoc(['stState', code], 'st', stDb))?.wAt).toBeTruthy();
+    /* The previous client's writeStState write */
+    await expect(setDoc(doc(stDb, 'stState', code), {
+      layout: [], notes: [], initiative: { opponents: [], turns: [], turn: 0, round: 1 }, clocks: [], theme: null,
+      stRollMode: 'public', gridVersion: 2, updatedAt: serverTimestamp(),
+    }, { merge: true })).rejects.toMatchObject(denied);
+    await expect(setDoc(doc(stDb, 'stState', code), { notes: [], wAt: Timestamp.now() }, { merge: true })).rejects.toMatchObject(denied);
+    const own = "request.resource.data.get('ownerUid', null) == request.auth.uid;";
+    const newer = currentRules.replace(own, `${own.slice(0, -1)} && request.resource.data.get('v', 0) == 3;`);
+    expect(newer).not.toBe(currentRules);
+    await loadRules(newer);
+    try {
+      s1.sts.setStRollMode('secret');
+      await s1.sts.flushStState();
+      await waitFor(() => s1.toastText().some(t => t.includes('Reload to get the latest Vamp')), 'the reload toast');
+    } finally {
+      await loadRules(currentRules);
+    }
+  });
+
+  it('a dashboard read answered from the cache keeps writes closed', async () => {
+    const { code } = await table();
+    const s1 = await seat(code);
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    await goOffline(s1);
+    expect(await s1.sts.loadStState(code)).toBe('failed');
+    expect(s1.sts.stReady.value).toBe(false);
+    await goOnline(s1);
+  });
+});
+
+describe('merges that kept a stale value', () => {
+  it('a Coterie stat set back during its save keeps the newer value', async () => {
+    const { a, code } = await table();
+    a.co.adjustCoterieStat('Clout', 1);
+    a.p.flushCoterieSave();
+    a.co.adjustCoterieStat('Clout', -1);
+    a.p.flushCoterieSave();
+    await sleep(1500);
+    expect(((await cloudDoc(['coteries', code]))?.stats as Record<string, number>).Clout).toBe(0);
+    expect(a.co.coterieState.value.stats.Clout).toBe(0);
+  });
+
+  it("the turn pointer one dashboard moved survives the other's opponent rename", async () => {
+    const { code } = await table();
+    const s1 = await seat(code);
+    const s2 = await device('st', undefined, ST_EMAIL);
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    expect(await s2.sts.loadStState(code)).toBe('loaded');
+    s1.sts.setStInitiative({ opponents: [{ id: 'o1', name: 'Ghoul', color: 0 }], turns: [{ id: 't1', opponentId: 'o1', slot: 1 }], turn: 0, round: 1 });
+    await s1.sts.flushStState();
+    await waitFor(() => s2.sts.stState.value.initiative.opponents.length === 1, 'the opponent to reach the second dashboard');
+    s1.sts.setStInitiative({ ...s1.sts.stState.value.initiative, turn: 1, round: 2 });
+    const ini = s2.sts.stState.value.initiative;
+    s2.sts.setStInitiative({ ...ini, opponents: [{ ...ini.opponents[0], name: 'Renfield' }] });
+    await s1.sts.flushStState();
+    await s2.sts.flushStState();
+    const cloud = await cloudDoc(['stState', code], 'st', emulatorDb('st', { email: ST_EMAIL, email_verified: true }));
+    expect(cloud?.initiative).toMatchObject({ turn: 1, round: 2, opponents: [{ name: 'Renfield' }] });
+  });
+
+  it('a stale dashboard on a legacy doc merges its note with the migrated one', async () => {
+    const { code } = await table();
+    const s1 = await seat(code);
+    const s2 = await device('st', undefined, ST_EMAIL);
+    const stDb = emulatorDb('st', { email: ST_EMAIL, email_verified: true });
+    await legacyStState(code, { gridVersion: 1, notes: 'old notes', layout: [], ownerUid: 'st' });
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    expect(await s2.sts.loadStState(code)).toBe('loaded');
+    const n2 = s2.sts.addStNote();
+    const n1 = s1.sts.addStNote();
+    await s1.sts.flushStState();
+    await s2.sts.flushStState();
+    const cloud = await cloudDoc(['stState', code], 'st', stDb);
+    expect((cloud?.notes as Array<{ id: string }>).map(n => n.id)).toEqual(expect.arrayContaining(['legacy', n1, n2]));
+  });
+
+  it('a late Haven ack never brings back an item a newer sheet snapshot removed', async () => {
+    const { a, id } = await table();
+    const lamp = { ...testGift(id, 'x').item, id: 'lamp', name: 'Lamp' };
+    edit(a, { items: [lamp] });
+    await a.p.flushSave();
+    expect(await a.p.depositToHaven('lamp')).toBe(true);
+    a.hooks.afterTxnOnce = async () => {
+      await updateDoc(doc(emulatorDb('alice'), 'characters', id), { items: [], updatedAt: serverTimestamp() });
+      await sleep(500);
+    };
+    expect(await a.p.withdrawFromHaven('lamp')).toBe(true);
+    await sleep(300);
+    expect(a.ch.character.value.items).toEqual([]);
+    await a.p.flushSave();
+    expect((await cloudDoc(['characters', id]))?.items).toEqual([]);
+  });
+});
+
+describe('the write stamp', () => {
+  it("an older client's Coterie writes are refused once a current client wrote: stats, Haven, join", async () => {
+    const { id, code } = await table();
+    const cot = await cloudDoc(['coteries', code]);
+    expect(cot?.wAt).toBeTruthy();
+    const alice = coterieRef('alice', code);
+    /* The previous client's saveCoterie, depositToHaven, and first joinCoterie writes */
+    await expect(setDoc(alice, { stats: { Clout: 2, Cohesion: 0, Charm: 0, Claim: 0, Currency: 0 }, updatedAt: serverTimestamp() }, { merge: true }))
+      .rejects.toMatchObject(denied);
+    await expect(updateDoc(alice, { havenItems: [{ ...testGift(id, 'x').item, id: 'lamp' }], updatedAt: serverTimestamp() }))
+      .rejects.toMatchObject(denied);
+    await ownSheet('carol', 'Cara');
+    await expect(updateDoc(coterieRef('carol', code), { memberUids: ['alice', 'bob', 'carol'], updatedAt: serverTimestamp() }))
+      .rejects.toMatchObject(denied);
+    await expect(updateDoc(alice, { typeName: 'Forged', wAt: cot?.wAt })).rejects.toMatchObject(denied);
+    await expect(updateDoc(alice, { typeName: 'Forged', wAt: Timestamp.now() })).rejects.toMatchObject(denied);
+    await updateDoc(alice, { ...w(), typeName: 'Current' });
+    expect(await cloudDoc(['coteries', code])).toMatchObject({ typeName: 'Current', memberUids: ['alice', 'bob'], havenItems: [] });
+  });
+
+  it('a join needs the roster entry and the association in the same commit', async () => {
+    const { code } = await table();
+    const { id: carolId } = await ownSheet('carol', 'Cara');
+    const carol = coterieRef('carol', code);
+    const entry = { characterId: carolId, slug: 'cara', name: 'Cara' };
+    const members = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    await expect(updateDoc(carol, { ...w(), memberUids: ['alice', 'bob', 'carol'] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(carol, { ...w(), memberUids: ['alice', 'bob', 'carol'], members: [...members, entry] })).rejects.toMatchObject(denied);
+  });
+
+  it('an undo made during a stats save survives a snapshot from before the commit', async () => {
+    const { a, code } = await table();
+    const path = `coteries/${code}`;
+    let fed = false;
+    a.hooks.beforeTxn = async () => {
+      if (fed) return;
+      fed = true;
+      const seen = a.snapshots.filter(x => x.path === path).length;
+      await updateDoc(coterieRef('bob', code), { ...w(), 'stats.Cohesion': 2 });
+      await waitFor(() => a.snapshots.filter(x => x.path === path).length > seen, "bob's snapshot to reach alice mid-save");
+    };
+    a.hooks.afterTxnOnce = async () => { a.co.adjustCoterieStat('Clout', -1); };
+    a.co.adjustCoterieStat('Clout', 1);
+    a.p.flushCoterieSave();
+    await cloudWhen(['coteries', code], c => (c?.stats as Record<string, number>)?.Clout === 1);
+    await sleep(300);
+    a.p.flushCoterieSave();
+    const cot = await cloudWhen(['coteries', code], c => (c?.stats as Record<string, number>)?.Clout === 0);
+    expect(cot?.stats).toMatchObject({ Clout: 0, Cohesion: 2 });
+    await sleep(1000);
+    expect(a.co.coterieState.value.stats).toMatchObject({ Clout: 0, Cohesion: 2 });
+  });
+
+  it('overlapping Haven transfers never bring back an item another device removed', async () => {
+    const { a, id } = await table();
+    const lamp = { ...testGift(id, 'x').item, id: 'lamp', name: 'Lamp' };
+    const knife = { ...testGift(id, 'x').item, id: 'knife', name: 'Knife' };
+    edit(a, { items: [lamp, knife] });
+    await a.p.flushSave();
+    expect(await a.p.depositToHaven('lamp')).toBe(true);
+    /* The withdrawal's answer waits while the other device drops the lamp and this tab's later deposit lands first */
+    a.hooks.afterTxnOnce = async () => {
+      await updateDoc(doc(emulatorDb('alice'), 'characters', id), { items: [knife], updatedAt: serverTimestamp() });
+      expect(await a.p.depositToHaven('knife')).toBe(true);
+    };
+    expect(await a.p.withdrawFromHaven('lamp')).toBe(true);
+    await sleep(500);
+    expect(a.ch.character.value.items).toEqual([]);
+    expect((a.idb.get(id) as { items: Item[] }).items).toEqual([]);
+    await a.p.flushSave();
+    expect((await cloudDoc(['characters', id]))?.items).toEqual([]);
+  });
+
+  it('two dashboards on a legacy initiative doc keep one copy of each turn', async () => {
+    const { code } = await table();
+    const s1 = await seat(code);
+    const s2 = await device('st', undefined, ST_EMAIL);
+    const stDb = emulatorDb('st', { email: ST_EMAIL, email_verified: true });
+    await legacyStState(code, { gridVersion: 2, layout: [], initiative: { npcs: [{ id: 'n1', name: 'Ghoul', tpr: 2, slot: 0 }], turn: 0, round: 1 }, ownerUid: 'st' });
+    expect(await s1.sts.loadStState(code)).toBe('loaded');
+    expect(await s2.sts.loadStState(code)).toBe('loaded');
+    expect(s1.sts.stState.value.initiative.turns.map(t => t.id)).toEqual(s2.sts.stState.value.initiative.turns.map(t => t.id));
+    s1.sts.setStInitiative({ ...s1.sts.stState.value.initiative, round: 2 });
+    const ini = s2.sts.stState.value.initiative;
+    s2.sts.setStInitiative({ ...ini, opponents: [{ ...ini.opponents[0], name: 'Renfield' }] });
+    await s1.sts.flushStState();
+    await s2.sts.flushStState();
+    const cloud = await cloudDoc(['stState', code], 'st', stDb);
+    expect(cloud?.initiative).toMatchObject({ round: 2, opponents: [{ id: 'n1', name: 'Renfield' }] });
+    expect((cloud?.initiative as { turns: unknown[] }).turns).toHaveLength(2);
+    await waitFor(() => s1.sts.stState.value.initiative.opponents[0]?.name === 'Renfield', 'the rename to reach the first dashboard');
+    expect(s1.sts.stState.value.initiative.turns).toHaveLength(2);
+  });
+
+  it('a removal cut short is finished by the removed sheet and by the next dashboard load', async () => {
+    const { bob, bobId, code } = await table();
+    const bobDb = emulatorDb('bob');
+    const bobCot = doc(bobDb, 'coteries', code);
+    const roster = async () => (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    const mine = (await roster()).find(m => m.characterId === bobId)!;
+    for (let i = 0; i < 5; i++) {
+      await setDoc(doc(bobDb, 'characters', `bob${i}`), { name: `Bo ${i}`, ownerId: 'bob', schemaVersion: 2, createdAt: serverTimestamp(), coterieId: code, public: true });
+      await updateDoc(bobCot, { ...w(), members: [...await roster(), { ...mine, characterId: `bob${i}`, slug: `bo-${i}` }] });
+    }
+    /* The active sheet's entry goes last, so the first write of the removal leaves it */
+    await updateDoc(bobCot, { ...w(), members: (await roster()).filter(m => m.characterId !== bobId) });
+    await updateDoc(bobCot, { ...w(), members: [...await roster(), mine] });
+    const st = await seat(code);
+    expect(await st.p.loadCoterie(code)).toBe('loaded');
+    st.sts.stLiveCode.value = code;
+    let txns = 0;
+    st.hooks.beforeTxn = async () => {
+      if (++txns === 2) throw Object.assign(new Error('lost'), { code: 'unavailable' });
+    };
+    await st.st.stRemoveMember(bobId, 'Bo');
+    st.hooks.beforeTxn = undefined;
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice']);
+
+    await waitFor(() => bob.p.activeCoterie.value === null, 'the removed sheet to detach');
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: null, public: false });
+    const left = await roster();
+    expect(left.map(m => m.characterId)).toHaveLength(2);
+    expect(left.map(m => m.characterId)).toContain('bob4');
+    const alices = left.find(m => m.characterId !== 'bob4')!;
+    await expect(updateDoc(bobCot, { ...w(), members: [left.find(m => m.characterId === 'bob4')] })).rejects.toMatchObject(denied);
+    await expect(updateDoc(bobCot, { ...w(), memberUids: ['alice', 'bob'], members: [alices] })).rejects.toMatchObject(denied);
+
+    await st.st.stFinishRemovals();
+    expect((await roster()).map(m => m.characterId)).toEqual([alices.characterId]);
+  });
+
+  /* A removal that dropped bob's uid but not his entry, with his own detach failing until unblocked */
+  async function cutShort() {
+    const { bob, bobId, code } = await table();
+    await seat(code);
+    let blocked = true;
+    bob.hooks.beforeTxn = async () => {
+      if (blocked) throw Object.assign(new Error('lost'), { code: 'unavailable' });
+    };
+    await updateDoc(coterieRef('st', code, ST_EMAIL), { ...w(), memberUids: ['alice'] });
+    await sleep(500);
+    const ids = async () => ((await cloudDoc(['coteries', code]))?.members as Array<{ characterId: string }>).map(m => m.characterId);
+    expect(await ids()).toContain(bobId);
+    return { bob, bobId, ids, unblock: () => { blocked = false; } };
+  }
+
+  it('a leave by a sheet a cut-short removal left drops its entry', async () => {
+    const { bob, bobId, ids, unblock } = await cutShort();
+    unblock();
+    await bob.p.leaveCoterie();
+    expect(await ids()).not.toContain(bobId);
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: null, public: false });
+  });
+
+  it('a delete of a sheet a cut-short removal left drops its entry', async () => {
+    const { bob, bobId, ids, unblock } = await cutShort();
+    unblock();
+    await bob.p.deleteCharacter(bobId);
+    expect(await ids()).not.toContain(bobId);
+    expect(await cloudDoc(['characters', bobId], 'bob')).toBeNull();
+  });
+
+  it('a Coterie is created with its first roster entry and the association together, or not at all', async () => {
+    /* Every lobby code comes out AAAAA */
+    const random = vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(arr => {
+      if (arr instanceof Uint8Array) arr.fill(0);
+      return arr;
+    });
+    try {
+      const { a, id } = await ownSheet();
+      a.p.stopOwnCharacterWatch();
+      await deleteDoc(doc(emulatorDb('alice'), 'characters', id));
+      await expect(a.p.createCoterie()).rejects.toThrow("hasn't reached the cloud");
+      expect(await cloudDoc(['coteries', 'AAAAA'])).toBeNull();
+      expect(a.p.activeCoterie.value).toBeNull();
+
+      const { a: dee, id: deeId } = await ownSheet('dee', 'Dee');
+      expect(await dee.p.createCoterie()).toBe('AAAAA');
+      const cot = await cloudDoc(['coteries', 'AAAAA'], 'dee');
+      expect(cot).toMatchObject({ memberUids: ['dee'] });
+      expect((cot?.members as Array<{ characterId: string }>).map(m => m.characterId)).toEqual([deeId]);
+      expect(await cloudDoc(['characters', deeId], 'dee')).toMatchObject({ coterieId: 'AAAAA', public: true });
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it('the roster takes a 16th sheet, refuses a 17th with a readable message, and still edits a larger roster', async () => {
+    const { a, id, code } = await table();
+    const pad = (i: number) => ({ characterId: `pad${i}`, slug: `pad-${i}`, name: `Pad ${i}` });
+    const withPads = async (n: number) => {
+      const members = ((await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>).filter(m => !String(m.characterId).startsWith('pad'));
+      await loadRules(rulesBefore);
+      try {
+        await updateDoc(coterieRef('alice', code), { members: [...members, ...Array.from({ length: n }, (_, i) => pad(i))] });
+      } finally {
+        await loadRules(currentRules);
+      }
+    };
+    await withPads(13);
+    const { a: carol } = await ownSheet('carol', 'Cara');
+    await carol.p.joinCoterie(code);
+    expect(((await cloudDoc(['coteries', code]))?.members as unknown[]).length).toBe(16);
+    const { a: dee } = await ownSheet('dee', 'Dee');
+    await expect(dee.p.joinCoterie(code)).rejects.toThrow(dee.co.ROSTER_FULL_MSG);
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob', 'carol']);
+    await setDoc(doc(emulatorDb('alice'), 'characters', 'alice2'), { name: 'Ann', ownerId: 'alice', schemaVersion: 2, createdAt: serverTimestamp() });
+    const full = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    await expect(updateDoc(coterieRef('alice', code), { ...w(), members: [...full, { ...pad(0), characterId: 'alice2' }] })).rejects.toMatchObject(denied);
+
+    await withPads(15);
+    const big = (await cloudDoc(['coteries', code]))?.members as Array<Record<string, unknown>>;
+    expect(big.length).toBeGreaterThan(16);
+    await updateDoc(coterieRef('alice', code), { ...w(), members: big.map(m => (m.characterId === id ? { ...m, name: 'Ana Prime' } : m)) });
+    await carol.p.leaveCoterie();
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob']);
+    expect(a.p.activeCoterie.value).toBe(code);
+  });
+
+  it('a late Haven ack never brings an item back after a newer ack returned the baseline to the same list', async () => {
+    const { a, id } = await table();
+    const lamp = { ...testGift(id, 'x').item, id: 'lamp', name: 'Lamp' };
+    const knife = { ...testGift(id, 'x').item, id: 'knife', name: 'Knife' };
+    edit(a, { items: [lamp] });
+    await a.p.flushSave();
+    expect(await a.p.depositToHaven('lamp')).toBe(true);
+    await sleep(500);
+    /* No listener, so no held snapshot covers the late ack: only a server read can */
+    a.p.stopOwnCharacterWatch();
+    edit(a, { items: [knife] });
+    a.hooks.afterTxnOnce = async () => {
+      await updateDoc(doc(emulatorDb('alice'), 'characters', id), { items: [knife], updatedAt: serverTimestamp() });
+      expect(await a.p.depositToHaven('knife')).toBe(true);
+    };
+    expect(await a.p.withdrawFromHaven('lamp')).toBe(true);
+    await waitFor(() => a.ch.character.value.items.length === 0, 'the sheet to read back empty', 3_000);
+    await sleep(300);
+    expect(a.ch.character.value.items).toEqual([]);
+    expect((a.idb.get(id) as { items: Item[] }).items).toEqual([]);
+  });
+
+  it('a removed account rejoins with the roster entry a cut-short removal left', async () => {
+    const { bob, bobId, ids, unblock } = await cutShort();
+    const code = bob.p.activeCoterie.value!;
+    unblock();
+    await bob.p.joinCoterie(code);
+    expect((await cloudDoc(['coteries', code]))?.memberUids).toEqual(['alice', 'bob']);
+    expect((await ids()).filter(c => c === bobId)).toHaveLength(1);
+    expect(await cloudDoc(['characters', bobId], 'bob')).toMatchObject({ coterieId: code, public: true });
+    const carol = coterieRef('carol', code);
+    const { id: carolId } = await ownSheet('carol', 'Cara');
+    const members = (await cloudDoc(['coteries', code]))?.members;
+    await expect(updateDoc(carol, { ...w(), memberUids: ['alice', 'bob', 'carol'], joinSheet: bobId })).rejects.toMatchObject(denied);
+    await expect(updateDoc(carol, { ...w(), memberUids: ['alice', 'bob', 'carol'], joinSheet: carolId, members })).rejects.toMatchObject(denied);
   });
 });

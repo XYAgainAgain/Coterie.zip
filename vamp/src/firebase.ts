@@ -205,6 +205,10 @@ import { signal } from '@preact/signals';
 
 export const linkedEmail = signal<string | null>(null);
 
+/* Ticks on every account change, including a sign-in or sign-out in another tab */
+export const authUid = signal<string | null>(null);
+onAuthStateChanged(auth, user => { authUid.value = user?.uid ?? null; });
+
 function refreshLinkedEmail() {
   const user = auth.currentUser;
   if (!user) { linkedEmail.value = null; return; }

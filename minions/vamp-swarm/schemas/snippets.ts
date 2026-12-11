@@ -9,7 +9,7 @@ export const SnippetEntrySchema = z.object({
 export const SnippetsFileSchema = z.object({
   version: z.literal(1),
   generatedAt: z.string().datetime(),
-  entries: z.array(SnippetEntrySchema).min(1),
+  entries: z.array(SnippetEntrySchema).min(400),
 });
 
 export type SnippetEntry = z.infer<typeof SnippetEntrySchema>;

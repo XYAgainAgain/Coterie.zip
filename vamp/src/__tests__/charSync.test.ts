@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  parentJson, stableJson, dirtyKeys, notesDirty, isPending, mergeRemote, mergeRemoteNotes, ackPush, ackCommit, migrateSyncMeta,
+  parentJson, stableJson, dirtyKeys, notesDirty, isPending, mergeRemote, mergeRemoteNotes, ackPush, ackCommit, ackItemsKey, migrateSyncMeta,
   adoptLegacy, onceTimer, mergeById, parentNotesChoice, type KeyJson,
 } from '../state/charSync';
 
@@ -146,6 +146,17 @@ describe('id-keyed arrays', () => {
     expect(mergeById(local, remote, base, true)).toEqual(expected);
     const baseline = { items: stableJson(base) };
     expect(mergeRemote({ items: local }, { items: remote }, baseline).merged.items).toEqual(expected);
+  });
+
+  it("a Haven ack takes the written items unless a newer ack moved the baseline since the send", () => {
+    const sent = stableJson([x]);
+    const written = [x, gift];
+    const out = ackItemsKey([x, y], { items: sent }, written, sent, sent, 3, 3);
+    expect(out?.items).toEqual([x, y, gift]);
+    expect(out?.baseline.items).toBe(stableJson(written));
+    expect(ackItemsKey([], { items: stableJson([]) }, written, sent, sent, 3, 3)).toBeNull();
+    expect(ackItemsKey([x], undefined, written, sent, sent, 3, 3)).toBeNull();
+    expect(ackItemsKey([x], { items: sent }, written, sent, sent, 4, 3)).toBeNull();
   });
 
   it('arrays without unique string ids stay whole-field', () => {

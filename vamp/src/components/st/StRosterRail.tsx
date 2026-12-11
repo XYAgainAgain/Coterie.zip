@@ -7,6 +7,8 @@ import { stFillMasquerade, stUnfillMasquerade } from '../../state/stMasquerade';
 import { disciplineName, partitionByConsent, type StRosterEntry } from '../../state/stRosterLogic';
 import { renderGameMarkdown } from '../../data/transforms';
 import { HavenFeatureSelector, CoterieMovesList } from '../right-panel/CoteriePanel';
+import { stRemoveMember } from '../../state/stHaven';
+import { vampConfirm } from '../../state/dialog';
 
 const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -120,6 +122,21 @@ function CoterieBriefing() {
   );
 }
 
+function RemoveMember({ entry, hidden = false }: { entry: StRosterEntry; hidden?: boolean }) {
+  const busy = useSignal(false);
+  async function remove() {
+    if (busy.value) return;
+    const ok = await vampConfirm(
+      <>Remove <strong>{entry.name}</strong> from this Coterie? Their sheet leaves the table, along with any other character they play here. They can rejoin with the code.</>,
+      { title: 'Remove from Coterie', confirmLabel: 'Remove', cancelLabel: 'Keep them' },
+    );
+    if (!ok) return;
+    busy.value = true;
+    try { await stRemoveMember(entry.characterId, entry.name); } finally { busy.value = false; }
+  }
+  return <button class="vamp-st-card__remove" onClick={remove} disabled={busy.value} tabIndex={hidden ? -1 : undefined}>Remove from Coterie</button>;
+}
+
 function LockedCard({ entry }: { entry: StRosterEntry }) {
   return (
     <div class="vamp-st-card vamp-st-card--locked">
@@ -132,6 +149,7 @@ function LockedCard({ entry }: { entry: StRosterEntry }) {
           <span class="vamp-st-card__await">Awaiting consent from {entry.name}</span>
         </div>
       </div>
+      <RemoveMember entry={entry} />
     </div>
   );
 }
@@ -216,6 +234,7 @@ function RosterCard({ code, entry }: { code: string; entry: StRosterEntry }) {
                 })}</ul>
               : <span class="vamp-st-card__row-val">—</span>}
           </div>
+          <RemoveMember entry={entry} hidden={!expanded.value} />
         </div>
       </div>
     </div>

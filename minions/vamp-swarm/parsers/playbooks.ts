@@ -35,6 +35,7 @@ function rawContent(tokens: Token[]): string {
 
 function extractTagline(tokens: Token[]): string | null {
   for (const t of tokens) {
+    if (t.type === 'heading') break;
     if (t.type === 'paragraph') {
       const para = t as Tokens.Paragraph;
       if (para.raw.startsWith('*') && !para.raw.startsWith('**')) {
@@ -53,19 +54,37 @@ function extractCompulsionName(heading: string): string {
   return heading.replace(/^Compulsion:\s*/, '');
 }
 
+/* Every token after a Perk's opening paragraph belongs to that Perk until the next one starts */
 function parsePerks(section: Section, ctx: string): Perk[] {
   const perks: Perk[] = [];
+  let current: { name: string; parts: string[] } | null = null;
+
+  const flush = () => {
+    if (current) perks.push({ name: current.name, description: current.parts.join('').trim() });
+    current = null;
+  };
 
   for (const t of section.tokens) {
-    if (t.type !== 'paragraph') continue;
-    const raw = t.raw.trim();
-    const match = raw.match(/^\*\*\*(.+?):\*\*\*\s+([\s\S]+)$/);
-    if (!match) continue;
-    perks.push({
-      name: match[1].trim(),
-      description: match[2].trim(),
-    });
+    if (t.type === 'paragraph') {
+      const raw = t.raw.trim();
+      const match = raw.match(/^\*\*\*(.+?):\*\*\*\s+([\s\S]+)$/);
+      if (match) {
+        flush();
+        current = { name: match[1].trim(), parts: [t.raw.replace(/^\s*\*\*\*.+?:\*\*\*\s+/, '')] };
+        continue;
+      }
+      if (raw.startsWith('***')) {
+        const fate = current ? `kept in "${current.name}"` : 'skipped';
+        console.warn(`[${ctx}] Paragraph looks like a Perk but isn't "***Name:*** text"; ${fate}: ${raw.slice(0, 60)}`);
+      }
+    }
+    if (current) {
+      if (t.type !== 'hr') current.parts.push(t.raw);
+    } else if (t.type !== 'space' && t.type !== 'paragraph') {
+      console.warn(`[${ctx}] ${t.type} before the first Perk; skipped`);
+    }
   }
+  flush();
 
   if (perks.length === 0) {
     throw new Error(`[${ctx}] No Perks found`);
@@ -78,6 +97,7 @@ function parseXpTriggers(section: Section, ctx: string): { triggers: string[]; e
   let extra: string | null = null;
 
   for (const t of section.tokens) {
+    if (t.type === 'heading') break;
     if (t.type === 'list') {
       const list = t as Tokens.List;
       for (const item of list.items) {
@@ -107,7 +127,7 @@ function splitByH3(tokens: Token[]): SubSection[] {
   let current: SubSection | null = null;
   for (const t of tokens) {
     if (t.type === 'heading' && (t as Tokens.Heading).depth === 3) {
-      current = { name: plainText(t).trim(), tokens: [] };
+      current = { name: (t as Tokens.Heading).text.trim(), tokens: [] };
       sections.push(current);
     } else if (current) {
       current.tokens.push(t);
@@ -139,6 +159,8 @@ function parseArchetypes(section: Section, ctx: string): { archetypes: Archetype
           tagline: match[2].trim(),
           stats: match[3].trim(),
         });
+      } else {
+        console.warn(`[${ctx}] Archetype item doesn't match "**Name:** *tagline*" + stats line; skipped: ${raw.slice(0, 60)}`);
       }
     }
   }
@@ -212,21 +234,11 @@ export function parsePlaybooks(repoRoot: string): Playbook[] {
   const results: Playbook[] = [];
 
   for (const stem of CLAN_FILES) {
-    const ctx = `Playbooks > ${stem}`;
-    try {
-      results.push(parsePlaybook(stem, 'clan', repoRoot));
-    } catch (err) {
-      throw new Error(`[${ctx}] ${err instanceof Error ? err.message : err}`);
-    }
+    results.push(parsePlaybook(stem, 'clan', repoRoot));
   }
 
   for (const stem of CLANLESS_FILES) {
-    const ctx = `Playbooks > ${stem}`;
-    try {
-      results.push(parsePlaybook(stem, 'clanless', repoRoot));
-    } catch (err) {
-      throw new Error(`[${ctx}] ${err instanceof Error ? err.message : err}`);
-    }
+    results.push(parsePlaybook(stem, 'clanless', repoRoot));
   }
 
   return results;

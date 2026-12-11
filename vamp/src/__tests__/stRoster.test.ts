@@ -18,25 +18,28 @@ const debt = (id: string, direction: 'owed' | 'owe'): Debt =>
 
 describe('isStorytellerOf (dashboard gate)', () => {
   it('passes only when the storyteller uid matches the viewer', () => {
-    expect(isStorytellerOf('sam', 'sam')).toBe(true);
-    expect(isStorytellerOf('sam', 'jaz')).toBe(false);
+    expect(isStorytellerOf('st1', 'st1')).toBe(true);
+    expect(isStorytellerOf('st1', 'jaz')).toBe(false);
   });
   it('fails on an unclaimed Coterie or a signed-out viewer', () => {
-    expect(isStorytellerOf(null, 'sam')).toBe(false);
-    expect(isStorytellerOf('sam', null)).toBe(false);
+    expect(isStorytellerOf(null, 'st1')).toBe(false);
+    expect(isStorytellerOf('st1', null)).toBe(false);
     expect(isStorytellerOf(undefined, undefined)).toBe(false);
   });
 });
 
 describe('consentMatchesSt', () => {
-  it('is true only when the consent uid names this Storyteller', () => {
-    expect(consentMatchesSt('sam', 'sam')).toBe(true);
-    expect(consentMatchesSt('vi', 'sam')).toBe(false);
+  it('is true only when the consent names this Storyteller and claim', () => {
+    expect(consentMatchesSt({ uid: 'st1', claimId: 'k1' }, 'st1', 'k1')).toBe(true);
+    expect(consentMatchesSt({ uid: 'vi', claimId: 'k1' }, 'st1', 'k1')).toBe(false);
+    expect(consentMatchesSt({ uid: 'st1', claimId: 'k1' }, 'st1', 'k2')).toBe(false);
+    expect(consentMatchesSt({ uid: 'st1' }, 'st1', 'k2')).toBe(false);
+    expect(consentMatchesSt({ uid: 'st1' }, 'st1', undefined)).toBe(true);
   });
   it('treats missing consent or a null ST as no consent', () => {
-    expect(consentMatchesSt(null, 'sam')).toBe(false);
-    expect(consentMatchesSt('sam', null)).toBe(false);
-    expect(consentMatchesSt(undefined, undefined)).toBe(false);
+    expect(consentMatchesSt(null, 'st1', null)).toBe(false);
+    expect(consentMatchesSt({ uid: 'st1' }, null, null)).toBe(false);
+    expect(consentMatchesSt(undefined, undefined, undefined)).toBe(false);
   });
 });
 

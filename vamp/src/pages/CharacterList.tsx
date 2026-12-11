@@ -25,7 +25,11 @@ export function CharacterList() {
 
   /* Add-only, so an offline code is never dropped */
   async function refreshChronicles() {
-    const found = await loadMyChronicles(readStCodes());
+    await loadChronicles(false);
+  }
+
+  async function loadChronicles(seatedOnly: boolean) {
+    const found = await loadMyChronicles(readStCodes(), seatedOnly);
     writeStCodes([...new Set([...readStCodes(), ...found.map(s => s.code)])]);
     chronicles.value = found;
   }
@@ -37,6 +41,25 @@ export function CharacterList() {
       loadCharacterList(),
       refreshChronicles().catch(() => { /* degrades internally */ }),
     ]).finally(() => { loading.value = false; });
+  }, []);
+
+  /* Players consent on other devices, so a seated Storyteller's counts refresh on return to the tab, throttled */
+  useEffect(() => {
+    let last = Date.now();
+    let busy = false;
+    const onReturn = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine || busy || Date.now() - last < 10_000) return;
+      if (!chronicles.peek().some(c => c.isStoryteller)) return;
+      last = Date.now();
+      busy = true;
+      loadChronicles(true).catch(() => { /* degrades internally */ }).finally(() => { busy = false; });
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, []);
 
   if (loading.value) {

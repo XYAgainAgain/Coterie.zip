@@ -155,6 +155,16 @@ export function parentNotesChoice(local: unknown, parent: unknown, notesBaseline
   return pj === notesBaseline ? 'local' : 'conflict';
 }
 
+/* A Haven transfer's ack for the items key: an edit made meanwhile survives. Null once the baseline moved since the send,
+   by content or by revision (a move back to the same list), since this older written list would bring back what came after. */
+export function ackItemsKey(
+  items: unknown[], baseline: KeyJson | undefined, written: unknown[], sent: string, baselineAtSend: string | undefined,
+  rev: number, revAtSend: number,
+): { items: unknown[]; baseline: KeyJson } | null {
+  if (!baseline || baseline.items !== baselineAtSend || rev !== revAtSend) return null;
+  return { items: mergeKey('items', items, written, sent) as unknown[], baseline: { ...baseline, items: stableJson(written) } };
+}
+
 /* Advances only keys whose baseline hasn't moved since the send, since a snapshot that landed first
    holds a value at least as new as the one sent */
 export function ackPush(baseline: KeyJson | undefined, sent: KeyJson, baselineAtSend: KeyJson | undefined): KeyJson {

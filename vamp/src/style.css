@@ -8745,6 +8745,21 @@ button.vamp-haven-pill:hover .vamp-haven-pill__x {
 
 .vamp-st-card__await { font-style: italic; }
 
+.vamp-st-card__remove {
+  align-self: flex-end;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: calc(0.72rem * var(--v-text-scale));
+  color: var(--v-text-muted);
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.vamp-st-card__remove:hover:not(:disabled) {
+  color: var(--v-danger);
+}
+
 .vamp-st-card__chevron {
   flex: none;
   border: none;

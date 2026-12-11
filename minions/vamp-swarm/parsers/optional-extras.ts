@@ -56,7 +56,10 @@ function findTable(tokens: Token[]): Tokens.Table | null {
 
 function parseMeritTable(tokens: Token[], category: string): Merit[] {
   const table = findTable(tokens);
-  if (!table) return [];
+  if (!table) {
+    console.warn(`[Optional Extras] Merits heading in "${category}" has no table; skipped`);
+    return [];
+  }
 
   return table.rows.map(row => {
     if (row.length < 4) throw new Error(`Merit row in "${category}" has fewer than 4 cells`);
@@ -72,7 +75,10 @@ function parseMeritTable(tokens: Token[], category: string): Merit[] {
 
 function parseFlawTable(tokens: Token[], category: string): Flaw[] {
   const table = findTable(tokens);
-  if (!table) return [];
+  if (!table) {
+    console.warn(`[Optional Extras] Flaws heading in "${category}" has no table; skipped`);
+    return [];
+  }
 
   return table.rows.map(row => {
     if (row.length < 4) throw new Error(`Flaw row in "${category}" has fewer than 4 cells`);

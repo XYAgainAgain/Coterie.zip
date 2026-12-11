@@ -1,9 +1,10 @@
 /* ST-side Haven writes, apart from persistence.ts's because the ST isn't a member. Denial is caught, warned, and toasted. */
-import { doc, runTransaction, serverTimestamp, FirestoreError } from 'firebase/firestore';
+import { doc, runTransaction, FirestoreError } from 'firebase/firestore';
 import { db } from '../firebase';
 import { activeCoterie, coterieLoadGeneration, strandsHavenContents, HAVEN_CONTAINER_HOLDS_ITEMS } from './persistence';
 import { stLiveCode } from './stState';
 import { showToast, forceToast } from './toasts';
+import { wStamp, warnIfStaleBuild, holdsSeat } from './writeStamp';
 import { pickVerb } from '../data/gifts';
 import { HAVEN_ID } from '../data/itemTags';
 import type { Item, Gift } from '../data/types';
@@ -14,13 +15,14 @@ const DENIED_MSG = 'Haven change denied: rules deploy pending, or you are no lon
 
 /* One denial toast per burst of debounced per-field writes */
 let lastDeniedToast = 0;
-function onDenied(err: unknown): void {
+function onDenied(err: unknown, code: string): void {
   console.warn('[stHaven] write denied (rules pending, or ST status lost):', err);
-  const now = Date.now();
-  if (now - lastDeniedToast > 4000) {
+  void warnIfStaleBuild(err, code, holdsSeat).then(stale => {
+    const now = Date.now();
+    if (stale || now - lastDeniedToast <= 4000) return;
     lastDeniedToast = now;
     showToast(DENIED_MSG, 'warning');
-  }
+  });
 }
 
 /* Null unless the live dashboard holds the shared context, so a swapped context can't take the ST's write */
@@ -55,13 +57,13 @@ async function withCoterieHaven(mutate: (haven: Item[]) => Item[] | null): Promi
       const next = mutate(snap.data().havenItems ?? []);
       if (!next) return;
       wrote = true;
-      txn.update(ref, { havenItems: next, updatedAt: serverTimestamp() });
+      txn.update(ref, { havenItems: next, ...wStamp() });
     });
     return wrote;
   } catch (err) {
     /* Only permission-denied gets the "rules pending" treatment; anything else is a real bug. */
     if (err instanceof FirestoreError && err.code === 'permission-denied') {
-      onDenied(err);
+      onDenied(err, coterieId);
     } else {
       console.error('[stHaven] write failed:', err);
       showToast('Could not save that Haven change.', 'error');
@@ -132,13 +134,14 @@ export async function stSetMemberInitiative(
       const m = { ...updated[idx] };
       if (value === null) delete m.initiative; else m.initiative = value;
       updated[idx] = m;
-      txn.update(ref, { members: updated, updatedAt: serverTimestamp() });
+      txn.update(ref, { members: updated, ...wStamp() });
       wrote = true;
     });
     return wrote;
   } catch (err) {
     if (err instanceof FirestoreError && err.code === 'permission-denied') {
       console.warn('[stHaven] initiative write denied (rules pending, or ST status lost):', err);
+      void warnIfStaleBuild(err, target.code, holdsSeat);
     } else {
       console.error('[stHaven] initiative write failed:', err);
     }
@@ -182,7 +185,7 @@ export async function stGiftHavenItem(itemId: string, toCharacterId: string, rec
         verb: pickVerb(),
         createdAt: Date.now(),
       };
-      txn.update(ref, { havenItems: nextHaven, giftQueue: [...queue, gift], updatedAt: serverTimestamp() });
+      txn.update(ref, { havenItems: nextHaven, giftQueue: [...queue, gift], ...wStamp() });
       sent = true;
     });
     if (gone) showToast(`${recipientName || 'That player'} is no longer in the Coterie; nothing was sent.`, 'warning');
@@ -190,10 +193,126 @@ export async function stGiftHavenItem(itemId: string, toCharacterId: string, rec
     return sent;
   } catch (err) {
     if (err instanceof FirestoreError && err.code === 'permission-denied') {
-      onDenied(err);
+      onDenied(err, coterieId);
     } else {
       console.error('[stHaven] gift failed:', err);
       showToast('Could not send that item.', 'error');
+    }
+    return false;
+  }
+}
+
+/* Not instanceof FirestoreError, which fails across SDK module copies (the deep tests load one per device) */
+function isDenied(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === 'permission-denied';
+}
+
+/* Mirrors stRemovalOnly in firestore.rules: each dropped entry costs the rules up to two of a write's ten document reads */
+const MAX_DROPS_PER_WRITE = 4;
+
+/* Finishes a removal cut short: drops entries whose sheet is gone or whose owner holds no seat in memberUids, four per
+   write. A sheet this account can't read is left alone, since its owner may be a member. */
+export async function stFinishRemovals(): Promise<void> {
+  const coterieId = liveCoterieId();
+  if (!coterieId) return;
+  const ref = doc(db, 'coteries', coterieId);
+  try {
+    for (let more = true; more;) {
+      more = false;
+      await runTransaction(db, async (txn) => {
+        more = false;
+        const snap = await txn.get(ref);
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const uids: string[] = data.memberUids ?? [];
+        const members: CoterieMember[] = data.members ?? [];
+        const stale = new Set<string>();
+        for (const m of members) {
+          try {
+            const s = await txn.get(doc(db, 'characters', m.characterId));
+            if (!s.exists() || !uids.includes(s.data().ownerId as string)) stale.add(m.characterId);
+          } catch (err) {
+            if (!isDenied(err)) throw err;
+          }
+        }
+        if (stale.size === 0) return;
+        const now = new Set([...stale].slice(0, MAX_DROPS_PER_WRITE));
+        txn.update(ref, { members: members.filter(m => !now.has(m.characterId)), ...wStamp() });
+        more = stale.size > MAX_DROPS_PER_WRITE;
+      });
+    }
+  } catch (err) {
+    console.warn('[stHaven] finishing an earlier removal failed:', err);
+    void warnIfStaleBuild(err, coterieId, holdsSeat);
+  }
+}
+
+/* Drops the player's uid, every roster entry their account owns (each public sheet's ownerId), and their kick vote; their
+   client then detaches the sheet. The uid goes in the first write, and entries past one write's cap follow. */
+export async function stRemoveMember(characterId: string, name: string): Promise<boolean> {
+  const coterieId = liveCoterieId();
+  if (!coterieId) { showToast(NOT_LIVE_MSG, 'warning'); return false; }
+  const ref = doc(db, 'coteries', coterieId);
+  try {
+    let removed = false;
+    let last = false;
+    /* Undefined until the first write lands, then the removed account (null when the sheet's owner is unknown) */
+    let owner: string | null | undefined;
+    for (let more = true; more;) {
+      let wrote = false;
+      let who: string | null = null;
+      await runTransaction(db, async (txn) => {
+        wrote = false;
+        more = false;
+        last = false;
+        const snap = await txn.get(ref);
+        if (!snap.exists()) throw new Error('Coterie not found');
+        const data = snap.data();
+        const members: CoterieMember[] = data.members ?? [];
+        if (owner === undefined && !members.some(m => m.characterId === characterId)) return;
+        const owners = new Map<string, string | null>();
+        for (const m of members) {
+          try {
+            const s = await txn.get(doc(db, 'characters', m.characterId));
+            owners.set(m.characterId, s.exists() ? (s.data().ownerId as string) ?? null : null);
+          } catch (err) {
+            if (!isDenied(err)) throw err;
+            owners.set(m.characterId, null);
+          }
+        }
+        who = owner === undefined ? owners.get(characterId) ?? null : owner;
+        const uids: string[] = data.memberUids ?? [];
+        const memberUids = who ? uids.filter(u => u !== who) : uids;
+        /* Coterie delete needs a member, so the last player leaves by themselves */
+        if (memberUids.length === 0) { last = true; return; }
+        const goes = members.filter(m => m.characterId === characterId || (!!who && owners.get(m.characterId) === who));
+        if (goes.length === 0) return;
+        const now = new Set(goes.slice(0, MAX_DROPS_PER_WRITE).map(m => m.characterId));
+        txn.update(ref, {
+          memberUids,
+          members: members.filter(m => !now.has(m.characterId)),
+          stKickVotes: ((data.stKickVotes as string[]) ?? []).filter(v => memberUids.includes(v)),
+          ...wStamp(),
+        });
+        wrote = true;
+        more = goes.length > MAX_DROPS_PER_WRITE;
+      });
+      if (!wrote) break;
+      removed = true;
+      owner = who;
+    }
+    if (last) showToast(`${name || 'That player'} is the last player here, so only they can leave.`, 'warning');
+    if (removed) forceToast(`Removed ${name || 'them'} from the Coterie.`, 'info');
+    return removed;
+  } catch (err) {
+    if (isDenied(err)) {
+      console.warn('[stHaven] member removal denied:', err);
+      if (!await warnIfStaleBuild(err, coterieId, holdsSeat)) {
+        showToast('Removal denied: rules deploy pending, or you are no longer the Storyteller.', 'warning');
+      }
+    } else {
+      console.error('[stHaven] member removal failed:', err);
+      showToast('Could not remove that player.', 'error');
     }
     return false;
   }

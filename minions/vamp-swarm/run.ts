@@ -42,7 +42,14 @@ import type { ZodType } from 'zod';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../..');
-const OUTPUT_DIR = resolve(REPO_ROOT, 'vamp/public/data');
+const outFlag = process.argv.indexOf('--out');
+if (outFlag !== -1 && !process.argv[outFlag + 1]) {
+  console.error('--out needs a directory');
+  process.exit(1);
+}
+const OUTPUT_DIR = outFlag !== -1
+  ? resolve(process.argv[outFlag + 1])
+  : resolve(REPO_ROOT, 'vamp/public/data');
 
 interface EntryTask {
   name: string;
@@ -193,6 +200,7 @@ const tasks: ParserTask[] = [
 
 let failures = 0;
 const now = new Date().toISOString();
+const pending: { outPath: string; fileData: unknown }[] = [];
 
 for (const task of tasks) {
   const label = `[${task.name}]`;
@@ -200,24 +208,18 @@ for (const task of tasks) {
     console.log(`${label} Parsing...`);
     const result = task.parse();
 
+    let fileData: unknown;
     if (task.kind === 'entries') {
       const entries = result as unknown[];
       console.log(`${label} Found ${entries.length} entries`);
-      const fileData = { version: 1 as const, generatedAt: now, entries };
-      console.log(`${label} Validating...`);
-      task.schema.parse(fileData);
-      const outPath = resolve(OUTPUT_DIR, task.outputFile);
-      writeJson(outPath, fileData);
-      console.log(`${label} Wrote ${outPath}`);
+      fileData = { version: 1 as const, generatedAt: now, entries };
     } else {
       console.log(`${label} Parsed reference data`);
-      const fileData = { version: 1 as const, generatedAt: now, data: result };
-      console.log(`${label} Validating...`);
-      task.schema.parse(fileData);
-      const outPath = resolve(OUTPUT_DIR, task.outputFile);
-      writeJson(outPath, fileData);
-      console.log(`${label} Wrote ${outPath}`);
+      fileData = { version: 1 as const, generatedAt: now, data: result };
     }
+    console.log(`${label} Validating...`);
+    task.schema.parse(fileData);
+    pending.push({ outPath: resolve(OUTPUT_DIR, task.outputFile), fileData });
   } catch (err) {
     failures++;
     console.error(`${label} FAILED:`, err instanceof Error ? err.message : err);
@@ -229,5 +231,11 @@ for (const task of tasks) {
 
 console.log(`\n${tasks.length - failures}/${tasks.length} parsers succeeded.`);
 if (failures > 0) {
+  console.error(`No files written to ${OUTPUT_DIR}; a failed run never leaves a mix of old and new JSON.`);
   process.exit(1);
+}
+
+for (const { outPath, fileData } of pending) {
+  writeJson(outPath, fileData);
+  console.log(`Wrote ${outPath}`);
 }

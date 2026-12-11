@@ -1,6 +1,6 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, useSignalEffect } from '@preact/signals';
 import { useRef, useLayoutEffect } from 'preact/hooks';
-import { stState, updateStNote, removeStNote, flushStState } from '../../../state/stState';
+import { stState, updateStNote, removeStNote, flushStState, setStNoteEditing } from '../../../state/stState';
 import { renderUserMarkdown } from '../../../data/transforms';
 import { debounce } from '../../../utils/debounce';
 
@@ -20,10 +20,17 @@ export function StNotesTile({ noteId }: { noteId: string }) {
   /* Layout cleanup so the flush lands before StDashboard's after-paint reset blanks the store;
      pagehide must flush both debounces, since the store's own pagehide handler runs first. */
   useLayoutEffect(() => {
-    const onHide = () => { save.flush(); flushStState(); };
+    const onHide = () => { save.flush(); void flushStState(); };
     window.addEventListener('pagehide', onHide);
     return () => { window.removeEventListener('pagehide', onHide); save.flush(); };
   }, []);
+
+  /* A remote delete of an open note keeps it, so the draft still lands */
+  useSignalEffect(() => {
+    if (!editing.value) return;
+    setStNoteEditing(noteId, true);
+    return () => setStNoteEditing(noteId, false);
+  });
 
   if (!note) return <p class="vamp-st-tile__empty">This note was deleted.</p>;
 

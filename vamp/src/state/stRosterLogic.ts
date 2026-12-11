@@ -1,6 +1,7 @@
 /* Pure core for the Storyteller roster; the Firestore reads live in persistence.ts */
 import type { StatName } from '../data/types';
 import type { Clock, Debt } from './character';
+import { sameClaim } from './storyteller';
 
 export interface RosterTouchstone {
   name: string;
@@ -75,8 +76,11 @@ export function isStorytellerOf(storytellerUid: string | null | undefined, uid: 
   return !!uid && !!storytellerUid && storytellerUid === uid;
 }
 
-export function consentMatchesSt(consentUid: string | null | undefined, stUid: string | null | undefined): boolean {
-  return !!stUid && !!consentUid && consentUid === stUid;
+/* Mirrors consentValid in storyteller.ts, from a raw doc field */
+export function consentMatchesSt(
+  consent: { uid?: string; claimId?: unknown } | null | undefined, stUid: string | null | undefined, stClaimId: unknown,
+): boolean {
+  return !!stUid && !!consent?.uid && consent.uid === stUid && sameClaim(consent.claimId, stClaimId);
 }
 
 export function partitionByConsent(entries: StRosterEntry[]): { consented: StRosterEntry[]; locked: StRosterEntry[] } {

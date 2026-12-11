@@ -3,7 +3,7 @@ import { z } from 'zod';
 const PowerSchema = z.object({
   name: z.string().min(1),
   level: z.number().int().min(1).max(5),
-  tags: z.array(z.string()),
+  tags: z.array(z.string().min(1)),
   body: z.string().min(1),
 });
 
@@ -15,7 +15,7 @@ const PerkSchema = z.object({
 const ProjectPowerSchema = z.object({
   name: z.string().min(1),
   level: z.number().int().min(1).max(5),
-  tags: z.array(z.string()),
+  tags: z.array(z.string().min(1)),
   requirements: z.string().nullable(),
   body: z.string().min(1),
   type: z.enum(['ritual', 'ceremony', 'sacrament', 'formula']),

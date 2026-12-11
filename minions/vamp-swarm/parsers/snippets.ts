@@ -16,10 +16,18 @@ export function parseSnippets(repoRoot: string): SnippetEntry[] {
   let currentName = '';
   let bodyLines: string[] = [];
 
+  const seen = new Set<string>();
+
   function flush() {
     if (!currentType || !currentName) return;
     const snippet = bodyLines.join('\n').trim();
-    if (!snippet) return;
+    if (!snippet) {
+      console.warn(`[Snippets] "${currentType} > ${currentName}" has no body; skipped`);
+      return;
+    }
+    const key = `${currentType}\u0000${currentName}`;
+    if (seen.has(key)) console.warn(`[Snippets] Duplicate snippet "${currentType} > ${currentName}"`);
+    seen.add(key);
     entries.push({ type: currentType, name: currentName, snippet });
     bodyLines = [];
   }

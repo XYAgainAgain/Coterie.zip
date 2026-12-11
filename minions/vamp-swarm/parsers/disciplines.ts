@@ -45,7 +45,8 @@ function extractIntro(allTokens: Token[]): string | null {
   return text;
 }
 
-function extractPerk(allTokens: Token[]): DisciplinePerk | null {
+function extractPerk(allTokens: Token[], slug: string): DisciplinePerk | null {
+  let perk: DisciplinePerk | null = null;
   for (let i = 0; i < allTokens.length; i++) {
     const t = allTokens[i];
     if (t.type !== 'heading' || (t as Tokens.Heading).depth !== 3) continue;
@@ -53,6 +54,10 @@ function extractPerk(allTokens: Token[]): DisciplinePerk | null {
     if (!PERK_RE.test(heading)) continue;
 
     const name = heading.replace(/\s*\(Discipline Perk\)\s*/, '').trim();
+    if (perk) {
+      console.warn(`[Disciplines > ${slug}] Second Discipline Perk "${name}" ignored; "${perk.name}" is the Perk`);
+      continue;
+    }
 
     const bodyParts: string[] = [];
     for (let j = i + 1; j < allTokens.length; j++) {
@@ -61,10 +66,13 @@ function extractPerk(allTokens: Token[]): DisciplinePerk | null {
       bodyParts.push(next.raw);
     }
     const body = bodyParts.join('').trim();
-    if (!body) return null;
-    return { name, body };
+    if (!body) {
+      console.warn(`[Disciplines > ${slug}] Discipline Perk "${name}" has no body; skipped`);
+      continue;
+    }
+    perk = { name, body };
   }
-  return null;
+  return perk;
 }
 
 function extractTags(heading: string): string[] {
@@ -102,6 +110,8 @@ function parsePowersFromLevel(levelSection: Section, level: number): Power[] {
     if (t.type === 'heading' && (t as Tokens.Heading).depth === 3) {
       flush();
       const heading = plainText(t).trim();
+      /* extractPerk owns the Perk wherever it sits, so it never doubles as a Power */
+      if (PERK_RE.test(heading)) continue;
       currentName = stripTags(heading);
       currentTags = extractTags(heading);
     } else if (currentName) {
@@ -184,7 +194,7 @@ function parseDiscipline(filePath: string, slug: string): Discipline {
 
   const name = titleFromSlug(slug);
   const intro = extractIntro(allTokens);
-  const perk = extractPerk(allTokens);
+  const perk = extractPerk(allTokens, slug);
 
   const h2Sections = splitByHeadingSafe(allTokens, 2);
   const powers: Power[] = [];

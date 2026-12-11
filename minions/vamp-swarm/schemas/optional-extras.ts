@@ -36,8 +36,8 @@ export const OptionalExtrasFileSchema = z.object({
     clanBaneVariants: z.array(ClanBaneVariantSchema).min(14),
     folkloricBanesIntro: z.string().min(1),
     folkloricBanes: z.array(FolkloricBaneSchema).min(10),
-    merits: z.array(MeritSchema).min(1),
-    flaws: z.array(FlawSchema).min(1),
+    merits: z.array(MeritSchema).min(10),
+    flaws: z.array(FlawSchema).min(10),
   }),
 });
 

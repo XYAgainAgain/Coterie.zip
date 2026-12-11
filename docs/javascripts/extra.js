@@ -54,10 +54,15 @@ window.Coterie.storage = {
     return textarea.value;
   }
 
+  /* Text nodes only, so markup nested beside an entity survives */
   function fixEntities(selector) {
     document.querySelectorAll(selector).forEach(function(el) {
-      const decoded = decodeHTMLEntities(el.textContent);
-      if (decoded !== el.textContent) el.textContent = decoded;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.nodeValue.indexOf('&') === -1) continue;
+        const decoded = decodeHTMLEntities(node.nodeValue);
+        if (decoded !== node.nodeValue) node.nodeValue = decoded;
+      }
     });
   }
 

@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { effect, useComputed, useSignal } from '@preact/signals';
 import { route } from 'preact-router';
-import { auth } from '../firebase';
+import { auth, authUid } from '../firebase';
 import { loadCoterie, coterieLoadGeneration, stopCoterieListener, readStorytellerGate, subscribeStRoster, activeCoterie } from '../state/persistence';
 import { coterieState } from '../state/coterie';
-import { loadStState, stLoadGeneration, flushStState, resetStState, stDashboardActive, stLiveCode, stState } from '../state/stState';
+import { stFinishRemovals } from '../state/stHaven';
+import { loadStState, stLoadGeneration, flushStState, resetStState, recoverStListener, stDashboardActive, stLiveCode, stState } from '../state/stState';
 import { theme } from '../state/theme';
 import { cycleTheme } from '../state/themeCycle';
 import { applyCustomTheme, clearCustomTheme } from '../themes/customTheme';
@@ -58,6 +59,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     let stopRoster: (() => void) | null = null;
     let unsubRoster: (() => void) | null = null;
     let stopWatch: (() => void) | null = null;
+    let stopAuth: (() => void) | null = null;
     /* Generations of the loads this mount started */
     let coterieGen: number | null = null;
     let stGen: number | null = null;
@@ -70,6 +72,14 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     };
     const user = auth.currentUser;
     const uid = user?.uid ?? null;
+
+    /* Another tab's sign-in swaps the account under this page; its unsaved edits must not reach the new account */
+    stopAuth = effect(() => {
+      void authUid.value;
+      if ((auth.currentUser?.uid ?? null) === uid) return;
+      if (stGen !== null) resetStState(stGen);
+      leave('You switched accounts, so the Storyteller dashboard closed.');
+    });
 
     /* One re-acquire per mount, shared by a superseded load and a swapped context, so two loaders can't ping-pong */
     let retryLeft = true;
@@ -118,6 +128,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
         return;
       }
       live.value = true;
+      void stFinishRemovals();
 
       /* Another load, a reset, or the Coterie's deletion can swap the shared context */
       stopWatch = effect(() => {
@@ -133,16 +144,16 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
         });
       });
 
-      /* Keyed on member IDs, so summary-only updates (Hunger, name) don't churn listeners; identity joins at render */
+      /* Keyed on member IDs and the claim, so summary-only updates (Hunger, name) don't churn listeners; identity joins at render */
       let memberKey: string | null = null;
       stopRoster = effect(() => {
         if (activeCoterie.value !== c) return;
-        const members = coterieState.value.members;
-        const key = members.map(m => m.characterId).join('|');
+        const { members, stClaimId } = coterieState.value;
+        const key = `${stClaimId ?? ''}/${members.map(m => m.characterId).join('|')}`;
         if (key === memberKey) return;
         memberKey = key;
         unsubRoster?.();
-        unsubRoster = subscribeStRoster(members, uid!, r => {
+        unsubRoster = subscribeStRoster(members, uid!, stClaimId, r => {
           roster.value = reuseRoster(roster.peek(), r);
           resolving.value = false;
         });
@@ -152,6 +163,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     /* Shared state is torn down only while this load still owns it, so a newer route's load survives */
     return () => {
       torn = true;
+      stopAuth?.();
       stopWatch?.();
       stopRoster?.();
       unsubRoster?.();
@@ -173,6 +185,7 @@ export function StDashboard({ coterieCode }: { coterieCode?: string }) {
     const stUid = coterieState.value.storytellerUid;
     if (!live.value || activeCoterie.value !== code.value) return;
     if (!isStorytellerOf(stUid, auth.currentUser?.uid ?? null)) bounce(NOT_ST_MSG);
+    else void recoverStListener();
   }), []);
 
   /* Fresh array only when an entry really changed, so unrelated Coterie snapshots don't re-render every tile */

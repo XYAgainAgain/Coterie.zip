@@ -252,14 +252,25 @@ export function keepCurrent(prev: InitiativeState, next: InitiativeState, pcs: P
   return withCurrent({ ...next, turn: at }, after[at].key);
 }
 
+/* Ids from opponent and ordinal, so every device and re-read derives the same turns and a merge by id keeps one copy */
+function derivedTurnId(opponentId: string, ordinal: number): string {
+  return `${opponentId}#${ordinal}`;
+}
+
 /* A partial doc can't hide an opponent: any with no turns gets a bottom-slot entry */
 function ensureTurns(opponents: OpponentEntry[], turns: TurnEntry[]): TurnEntry[] {
   const have = new Set(turns.map(t => t.opponentId));
   const patched = [...turns];
   for (const o of opponents) {
-    if (!have.has(o.id)) patched.push({ id: crypto.randomUUID(), opponentId: o.id, slot: BOTTOM_SLOT });
+    if (!have.has(o.id)) patched.push({ id: derivedTurnId(o.id, 0), opponentId: o.id, slot: BOTTOM_SLOT });
   }
   return patched;
+}
+
+/* True for the pre-turn-entry model, which coerceInitiative migrates */
+export function legacyInitiative(raw: unknown): boolean {
+  return isObj(raw) && !Array.isArray(raw) && !Array.isArray(raw.opponents)
+    && (Array.isArray(raw.npcs) || Array.isArray(raw.entries));
 }
 
 export function coerceInitiative(raw: unknown): InitiativeState {
@@ -310,7 +321,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
         const count = clampTpr(n.tpr);
         const slot = Math.max(0, toInt(n.slot, 0));
         opponents.push({ id, name: typeof n.name === 'string' ? n.name : '', color: i });
-        for (let k = 0; k < count; k++) turns.push({ id: crypto.randomUUID(), opponentId: id, slot });
+        for (let k = 0; k < count; k++) turns.push({ id: derivedTurnId(id, k), opponentId: id, slot });
       });
     return { opponents, turns, turn, round };
   }
@@ -325,7 +336,7 @@ export function coerceInitiative(raw: unknown): InitiativeState {
         const id = typeof e.id === 'string' ? e.id : '';
         if (!id) return;
         opponents.push({ id, name: typeof e.name === 'string' ? e.name : '', color: i });
-        turns.push({ id: crypto.randomUUID(), opponentId: id, slot: 0 });
+        turns.push({ id: derivedTurnId(id, 0), opponentId: id, slot: 0 });
       });
     return { opponents, turns, turn, round };
   }
